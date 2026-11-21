@@ -150,6 +150,7 @@ bool crop(const Texture& t, int x, int y, int width, int height, Image& out) {
     return true;
 }
 
+// ---------------------------------------------------------------- every format
 
 namespace {
 

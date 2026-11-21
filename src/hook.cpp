@@ -36,14 +36,18 @@ const char* to_string(HookStatus status) {
 
 namespace {
 
+// ---------------------------------------------------------------- Decoder
+// Decodes an x64 instruction into its length and remembers whether it has a
+// relative jump or a RIP-relative operand. Both have to be adjusted when
+// the instruction is moved (trampoline).
 struct Insn {
     std::size_t length = 0;
     bool ok = false;
-    bool rel8 = false;
-    int short_cc = -2;
-    bool rel32 = false;
-    bool rip = false;
-    std::size_t disp_off = 0;
+    bool rel8 = false;         // short jump (jmp/jcc rel8) - extended in the trampoline
+    int short_cc = -2;         // -1 = jmp rel8, 0..15 = jcc rel8 (condition), -2 = none
+    bool rel32 = false;        // disp32 of a relative jump
+    bool rip = false;          // RIP-relative memory operand
+    std::size_t disp_off = 0;  // offset of the disp32 inside the instruction
 };
 
 bool read_modrm(const std::uint8_t* start, const std::uint8_t*& p, const std::uint8_t* end,
@@ -52,15 +56,15 @@ bool read_modrm(const std::uint8_t* start, const std::uint8_t*& p, const std::ui
     const std::uint8_t modrm = *p++;
     const std::uint8_t mod = (modrm >> 6) & 3;
     const std::uint8_t rm = modrm & 7;
-    if (mod == 3) return true;
+    if (mod == 3) return true;                      // register operands
 
     bool rip_base = false;
-    if (rm == 4) {
+    if (rm == 4) {                                  // SIB byte
         if (p >= end) return false;
         const std::uint8_t sib = *p++;
         if (mod == 0 && (sib & 7) == 5) rip_base = true;
     } else if (mod == 0 && rm == 5) {
-        rip_base = true;
+        rip_base = true;                            // [rip+disp32]
     }
 
     if (mod == 0) {
@@ -243,6 +247,7 @@ HookStatus plan_insns(const std::uint8_t* code, std::size_t available, std::vect
     return HookStatus::ok;
 }
 
+// ---------------------------------------------------------------- Stub
 struct Code {
     std::vector<std::uint8_t> b;
     void u8(std::uint8_t v) { b.push_back(v); }
@@ -254,6 +259,9 @@ struct Code {
     }
 };
 
+// Callbacks per target. They live in the stub page itself, so that the stub
+// finds them without another pointer. Several classes often share the same
+// constructor (111 targets in the mapping); each gets its own entry.
 constexpr std::size_t kMaxCallbacks = 32;
 struct Slots {
     std::atomic<std::uint32_t> count;
@@ -264,25 +272,42 @@ struct Slots {
     } items[kMaxCallbacks];
 };
 
+// The control block of a replacement: the value that is returned instead
+// of the original code, and the flag that says "the original does not
+// run". It lies in the page of the stub, the stub reads it after the
+// dispatcher has run.
 struct Control {
     std::atomic<std::uint64_t> result;
     std::atomic<std::uint32_t> skip;
 };
 
+// Runs on the thread of the engine. Reads the list without a lock: an
+// entry is written completely first, then count is increased.
+//
+// g_inflight counts how many threads are currently inside dispatch() or a
+// callback. remove_all() waits for that before the mod DLL may be unloaded -
+// otherwise a game thread would jump into released code.
 std::atomic<int> g_inflight{0};
 
+// Saved argument registers of the hooked function, valid only during the
+// callbacks (Hook::arg). The stub passes a pointer to its save block in r8:
+//   +0x00 r9, +0x08 r8, +0x10 rdx, +0x18 rcx, +0x20 return address,
+//   +0x28 shadow area of the caller, +0x48 fifth argument, ...
 thread_local const std::uint64_t* t_args = nullptr;
 
 void dispatch(void* self, void* slots_ptr, const std::uint64_t* args, Control* control) {
     g_inflight.fetch_add(1, std::memory_order_acq_rel);
-    const std::uint64_t* const vorher = t_args;
+    const std::uint64_t* const vorher = t_args;   // nested hooks
     t_args = args;
     auto* slots = static_cast<Slots*>(slots_ptr);
+    // A replacement only counts for this call.
     if (control) control->skip.store(0, std::memory_order_release);
     const std::uint32_t n = slots->count.load(std::memory_order_acquire);
     for (std::uint32_t i = 0; i < n && i < kMaxCallbacks; ++i) {
         const ReplaceCallback replace = slots->items[i].replace.load(std::memory_order_acquire);
         if (replace) {
+            // The callback decides: true means "do not run the original",
+            // the value is then the result of the function.
             std::uint64_t value = 0;
             if (replace(self, slots->items[i].user, &value)) {
                 if (control) {
@@ -300,12 +325,79 @@ void dispatch(void* self, void* slots_ptr, const std::uint64_t* args, Control* c
     g_inflight.fetch_sub(1, std::memory_order_acq_rel);
 }
 
+// Layout of the page (4 KB, in reach of the target):
+//   +0x000  stub
+//   +0x0F0  ret (replacement target after remove(): the stub then only calls that)
+//   +0x0F8  address of dispatch() (8 bytes)
+//   +0x100  trampoline (original bytes + jmp back)
+//   +0x3F0  control block of a replacement {result, skip}
+//   +0x400  slots
 constexpr std::size_t kRetByte = 0xF0;
 constexpr std::size_t kDispatchSlot = 0xF8;
 constexpr std::size_t kTrampOffset = 0x100;
 constexpr std::size_t kControlOffset = 0x3F0;
 constexpr std::size_t kSlotsOffset = 0x400;
 
+// A detour needs no stub that saves registers: it runs *instead* of the
+// target and receives the arguments itself. The entry is one indirect jump
+// whose 8-byte pointer can be exchanged when a second detour chains in:
+//
+//   +0x000  ff 25 02 00 00 00   jmp qword ptr [rip+2]   (next insn at +6)
+//   +0x006  90 90
+//   +0x008  dq <newest detour>
+//
+// The pointer is 8-byte aligned, so it can be exchanged atomically while
+// another thread is inside the entry.
+constexpr std::size_t kRelayCell = 0x008;
+
+void set_relay(void* page, void* detour) {
+    auto* cell = reinterpret_cast<volatile LONG64*>(
+        reinterpret_cast<std::uintptr_t>(page) + kRelayCell);
+    InterlockedExchange64(cell, static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(detour)));
+}
+
+Code build_relay(void* detour) {
+    Code c;
+    c.u8(0xFF); c.u8(0x25); c.u32(2);                  // jmp qword ptr [rip+2]
+    c.u8(0x90); c.u8(0x90);
+    c.u64(reinterpret_cast<std::uint64_t>(detour));
+    return c;
+}
+
+// The stub runs on entry into the target function:
+//
+//   push rcx / rdx / r8 / r9        save the integer arguments
+//   sub  rsp, 0x68                  room for xmm0-3, shadow area, alignment
+//   movdqu [rsp+0x20..0x50], xmm0-3 save the floating point arguments
+//   lea  r8, [rsp+0x68]             3rd argument for dispatch: save block
+//   mov  rdx, slots                 2nd argument for dispatch (rcx is still "this")
+//   mov  r9, control                4th argument for dispatch: the replacement
+//   call [rip+dispatch_slot]        dispatcher, absolute via the page
+//   cmp  dword [rip+control+8], 0   did a replacement take over?
+//   jne  <the replacement>
+//   movdqu xmm0-3, [rsp+...]        restore the arguments
+//   add  rsp, 0x68
+//   pop  r9 / r8 / rdx / rcx
+//   jmp  rel32 trampolin            original code runs with unchanged arguments
+// <the replacement>
+//   mov  rax, [rip+control]         the value of the replacement
+//   movdqu xmm0-3, [rsp+...]
+//   add  rsp, 0x68
+//   pop  r9 / r8 / rdx / rcx
+//   ret                             the original does not run
+//
+// That way all four register arguments are preserved, floating point
+// included - the hook fits constructors with arbitrary parameters. Stack
+// arguments are untouched anyway.
+//
+// Alignment: on entry rsp = 8 mod 16, after four push again 8 mod 16,
+// after sub 0x68 exactly 0 mod 16 - as the ABI requires at the call.
+//
+// The call of dispatch is deliberately *indirect* through a pointer in the
+// page: in the game the mod DLL is normally more than 2 GB away from the
+// main module (ASLR with high entropy), a call rel32 would then reject
+// every hook. Windows does not enforce Indirect Branch Tracking in user
+// mode; tested with swhook_far (REPORT.md 3.13).
 struct StubLayout {
     std::size_t call_offset = 0;   // offset of the call instruction in the stub
     std::size_t jmp_offset = 0;    // offset of the jmp instruction in the stub
@@ -376,6 +468,8 @@ Code build_stub(void* slots, void* control, StubLayout& layout) {
     return c;
 }
 
+// Sets a rel32 relocation at the given position. Returns false if the
+// target lies outside the reachable range.
 bool patch_rel32(std::vector<std::uint8_t>& code, std::size_t at, std::uint64_t from_next,
                  std::uint64_t to) {
     const std::int64_t delta = static_cast<std::int64_t>(to) - static_cast<std::int64_t>(from_next);
@@ -387,6 +481,12 @@ bool patch_rel32(std::vector<std::uint8_t>& code, std::size_t at, std::uint64_t 
     return true;
 }
 
+// ---------------------------------------------------------------- Registry
+struct DetourLink {
+    void* detour = nullptr;
+    void** original = nullptr;   // the mod's variable: what its detour calls next
+};
+
 struct Entry {
     void* target = nullptr;
     void* page = nullptr;
@@ -394,8 +494,11 @@ struct Entry {
     std::size_t len = 0;
     std::uint8_t original[64] = {};
     Slots* slots = nullptr;
+    bool detour_entry = false;         // the page starts with the relay, not the stub
+    std::vector<DetourLink> detours;   // oldest first; empty for an entry hook
 };
 
+// Appends a callback to an already hooked target.
 HookStatus add_callback(Slots* slots, HookCallback callback, void* user, std::string& error) {
     const std::uint32_t n = slots->count.load(std::memory_order_acquire);
     for (std::uint32_t i = 0; i < n; ++i) {
@@ -404,6 +507,8 @@ HookStatus add_callback(Slots* slots, HookCallback callback, void* user, std::st
             return HookStatus::already_hooked;
         }
     }
+    // Reuse a switched-off slot: set user first, then the callback - a
+    // reader sees either nullptr or the pair.
     for (std::uint32_t i = 0; i < n; ++i) {
         if (slots->items[i].callback.load() == nullptr) {
             slots->items[i].user = user;
@@ -421,6 +526,7 @@ HookStatus add_callback(Slots* slots, HookCallback callback, void* user, std::st
     return HookStatus::ok;
 }
 
+// Appends a replacement to an already hooked target.
 HookStatus add_replace(Slots* slots, ReplaceCallback replace, void* user, std::string& error) {
     const std::uint32_t n = slots->count.load(std::memory_order_acquire);
     for (std::uint32_t i = 0; i < n; ++i) {
@@ -456,6 +562,9 @@ Entry* find_entry(void* target) {
     return nullptr;
 }
 
+// Writes code into a running function. If the range lies in an aligned
+// 8-byte block (functions start at 16 bytes), this is done with a single
+// atomic write - another thread then never sees a half-written instruction.
 void write_code(void* target, const std::uint8_t* bytes, std::size_t len) {
     const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(target);
     const std::uintptr_t block = addr & ~std::uintptr_t{7};
@@ -473,6 +582,8 @@ void write_code(void* target, const std::uint8_t* bytes, std::size_t len) {
     std::memcpy(target, bytes, len);
 }
 
+// Memory near the target: the jump is rel32 and reaches only +/- 2 GB.
+// That is why it is deliberately requested in this vicinity.
 void* alloc_near(std::uintptr_t target, std::size_t size) {
     constexpr std::uintptr_t kMax = 0x7FFF0000ull;
     constexpr std::uintptr_t kStep = 0x100000ull;   // 1 MB
@@ -492,6 +603,7 @@ void* alloc_near(std::uintptr_t target, std::size_t size) {
     return nullptr;
 }
 
+// Size of the main module (for the target check).
 std::size_t main_module_size() {
     HMODULE mod = GetModuleHandleW(nullptr);
     if (!mod) return 0;
@@ -503,18 +615,55 @@ std::size_t main_module_size() {
     return size;
 }
 
+// Restores the original bytes and switches the entry off. The caller holds
+// g_mutex.
+HookStatus remove_entry_locked(Entry* e, std::string& error) {
+    DWORD old_protect = 0;
+    if (!VirtualProtect(e->target, e->len, PAGE_EXECUTE_READWRITE, &old_protect)) {
+        error = "memory protection at the target not changeable";
+        return HookStatus::write_failed;
+    }
+    write_code(e->target, e->original, e->len);
+    DWORD ignored = 0;
+    VirtualProtect(e->target, e->len, old_protect, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), e->target, e->len);
+
+    // The page is NOT freed: another thread of the engine may be in the stub
+    // or the trampoline right now. The callbacks are switched off, the 4 KB
+    // stay.
+    e->slots->count.store(0, std::memory_order_release);
+    // Bend the dispatcher pointer to the ret in the page: a thread that is
+    // still in the stub then calls no code of the mod DLL any more. That
+    // way the DLL may be unloaded after remove_all().
+    {
+        auto* slot = reinterpret_cast<volatile LONG64*>(
+            reinterpret_cast<std::uintptr_t>(e->page) + kDispatchSlot);
+        InterlockedExchange64(slot, static_cast<LONG64>(
+            reinterpret_cast<std::uintptr_t>(e->page) + kRetByte));
+    }
+    // The same for a detour entry: a thread that already left the target
+    // still jumps through the relay - bend it to the ret as well.
+    if (e->detour_entry) {
+        set_relay(e->page, reinterpret_cast<void*>(
+                               reinterpret_cast<std::uintptr_t>(e->page) + kRetByte));
+    }
+    g_entries.erase(g_entries.begin() + (e - g_entries.data()));
+    return HookStatus::ok;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- API
-HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback replace, void* user,
-                         std::string& error) {
+HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback replace,
+                        void* detour, void** detour_original, void* user, std::string& error) {
     error.clear();
 #if !defined(_WIN64)
-    (void)target; (void)callback; (void)replace; (void)user;
+    (void)target; (void)callback; (void)replace; (void)detour; (void)detour_original; (void)user;
     error = "hooks are only built for x64";
     return HookStatus::unsupported_arch;
 #else
-    if (!target || (!callback && !replace)) {
+    const bool is_detour = detour != nullptr;
+    if (!target || (!callback && !replace && !is_detour) || (is_detour && !detour_original)) {
         error = "invalid target or invalid callback";
         return HookStatus::target_invalid;
     }
@@ -526,11 +675,15 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
         return HookStatus::target_invalid;
     }
     const std::uintptr_t module_base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-    if (target_addr < module_base || target_addr >= module_base + module_size) {
+    // An entry callback only makes sense for code of the game itself; a
+    // detour may sit in any module (kernelbase, steam_api64, ...).
+    if (!is_detour && (target_addr < module_base || target_addr >= module_base + module_size)) {
         error = "target does not lie in the main module";
         return HookStatus::target_invalid;
     }
 
+    // The target must be executable memory. Otherwise the hook would
+    // destroy data (a global variable, for example).
     MEMORY_BASIC_INFORMATION mbi{};
     if (!VirtualQuery(target, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT) {
         error = "target is not committed memory";
@@ -544,7 +697,37 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
     }
 
     std::lock_guard<std::mutex> lock(g_mutex);
+    // Already hooked (e.g. a constructor shared by several classes): only
+    // append the callback, the bytes stay as they are.
     if (Entry* existing = find_entry(target)) {
+        if (is_detour) {
+            if (existing->detours.empty()) {
+                error = "an entry callback is already in place at this location";
+                return HookStatus::already_hooked;
+            }
+            for (const auto& link : existing->detours) {
+                if (link.detour == detour) {
+                    error = "this detour is already in place at this location";
+                    return HookStatus::already_hooked;
+                }
+            }
+            if (existing->detours.size() >= kMaxCallbacks) {
+                error = "too many detours at this location";
+                return HookStatus::alloc_failed;
+            }
+            void* previous = existing->detours.empty()
+                                 ? reinterpret_cast<void*>(
+                                       reinterpret_cast<std::uintptr_t>(existing->page) + kTrampOffset)
+                                 : existing->detours.back().detour;
+            existing->detours.push_back({detour, detour_original});
+            *detour_original = previous;
+            set_relay(existing->page, detour);
+            return HookStatus::ok;
+        }
+        if (!existing->detours.empty()) {
+            error = "a detour is already in place at this location";
+            return HookStatus::already_hooked;
+        }
         if (replace) return add_replace(existing->slots, replace, user, error);
         return add_callback(existing->slots, callback, user, error);
     }
@@ -556,6 +739,7 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
         const HookStatus st = plan_insns(code, 64, insns, len, error);
         if (st != HookStatus::ok) return st;
     }
+    // Memory for stub and trampoline within reach of the jump
     const std::size_t page_size = 0x1000;
     void* page = alloc_near(target_addr, page_size);
     if (!page) {
@@ -572,10 +756,12 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
     control->result.store(0);
     {
         std::string ignored;
-        if (callback) {
-            add_callback(slots, callback, user, ignored);
-        } else {
-            add_replace(slots, replace, user, ignored);
+        if (!is_detour) {
+            if (callback) {
+                add_callback(slots, callback, user, ignored);
+            } else {
+                add_replace(slots, replace, user, ignored);
+            }
         }
     }
     const std::uint64_t dispatch_addr = reinterpret_cast<std::uint64_t>(&dispatch);
@@ -583,6 +769,12 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
     std::memcpy(reinterpret_cast<void*>(page_addr + kDispatchSlot), &dispatch_addr,
                 sizeof(dispatch_addr));
 
+    // Trampoline: the overwritten instructions, moved to a new address.
+    // Relative targets (rel32, RIP-relative) are recalculated; short jumps
+    // (rel8) no longer reach from there and are rewritten into the long
+    // form (jmp rel32 / jcc rel32). That shifts the following instructions -
+    // therefore every target is computed absolutely and not just corrected
+    // by a fixed distance.
     std::vector<std::uint8_t> tramp;
     {
         const std::uintptr_t patch_end = target_addr + len;
@@ -642,9 +834,11 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
             off += ins.length;
         }
     }
+    // Return to target+len. Direct (rel32): the memory lies within reach
+    // of the target.
     Code back;
-    back.u8(0xE9);
-    back.u32(0);
+    back.u8(0xE9);                                       // jmp rel32
+    back.u32(0);                                         // Platzhalter
     const std::size_t back_offset = tramp.size();
     tramp.insert(tramp.end(), back.b.begin(), back.b.end());
     if (!patch_rel32(tramp, back_offset, tramp_addr + back_offset + 5, target_addr + len)) {
@@ -654,13 +848,17 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
     }
 
     StubLayout layout;
-    Code stub = build_stub(slots, control, layout);
+    Code stub = is_detour ? build_relay(detour) : build_stub(slots, control, layout);
     if (stub.b.size() > kRetByte || tramp.size() > kControlOffset - kTrampOffset) {
         VirtualFree(page, 0, MEM_RELEASE);
         error = "stub or trampoline too large";
         return HookStatus::write_failed;
     }
-    {
+    // Insert the stub relocations: call [rip+disp32] to the dispatcher slot
+    // (same page), jmp rel32 to the trampoline, the comparison of the
+    // replacement flag and the jump into the replacement. A detour entry is
+    // an indirect jump already complete - it has no relocations.
+    if (!is_detour) {
         const std::int32_t call_disp = static_cast<std::int32_t>(
             static_cast<std::int64_t>(page_addr + kDispatchSlot) -
             static_cast<std::int64_t>(stub_addr + layout.call_offset + 6));
@@ -671,12 +869,16 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
             error = "trampoline is more than 2 GB away";
             return HookStatus::relocation_failed;
         }
+        // cmp dword ptr [rip+disp32], 0 - the flag of the replacement
         {
             const std::int32_t disp = static_cast<std::int32_t>(
                 static_cast<std::int64_t>(page_addr + kControlOffset + offsetof(Control, skip)) -
                 static_cast<std::int64_t>(stub_addr + layout.cmp_offset + 7));
             std::memcpy(stub.b.data() + layout.cmp_offset + 2, &disp, sizeof(disp));
         }
+        // jne rel32 - into the replacement path. The opcode of jne is two
+        // bytes (0F 85), therefore the displacement starts at +2 - unlike
+        // the one byte opcodes that patch_rel32() is built for.
         {
             const std::int64_t delta = static_cast<std::int64_t>(stub_addr + layout.replace_offset) -
                                        static_cast<std::int64_t>(stub_addr + layout.jne_offset + 6);
@@ -688,6 +890,7 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
             const std::int32_t rel = static_cast<std::int32_t>(delta);
             std::memcpy(stub.b.data() + layout.jne_offset + 2, &rel, sizeof(rel));
         }
+        // mov rax, [rip+disp32] - the value of the replacement
         {
             const std::int32_t disp = static_cast<std::int32_t>(
                 static_cast<std::int64_t>(page_addr + kControlOffset + offsetof(Control, result)) -
@@ -700,14 +903,22 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
     std::memcpy(reinterpret_cast<void*>(tramp_addr), tramp.data(), tramp.size());
     std::memcpy(reinterpret_cast<void*>(stub_addr), stub.b.data(), stub.b.size());
     std::memcpy(reinterpret_cast<void*>(tramp_addr), tramp.data(), tramp.size());
+    // The instruction cache has to see the new code, otherwise the CPU may
+    // still execute old bytes of the page.
     FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(page_addr), page_size);
 
+    // Overwrite the target: jmp rel32 to the stub, fill the rest with NOP
     Entry entry;
     entry.target = target;
     entry.page = page;
     entry.page_size = page_size;
     entry.len = len;
     entry.slots = slots;
+    entry.detour_entry = is_detour;
+    if (is_detour) {
+        entry.detours.push_back({detour, detour_original});
+        *detour_original = reinterpret_cast<void*>(tramp_addr);
+    }
     std::memcpy(entry.original, code, len);
 
     std::vector<std::uint8_t> patch(len, 0x90);
@@ -733,12 +944,16 @@ HookStatus install_impl(void* target, HookCallback callback, ReplaceCallback rep
 }
 
 HookStatus Hook::install(void* target, HookCallback callback, void* user, std::string& error) {
-    return install_impl(target, callback, nullptr, user, error);
+    return install_impl(target, callback, nullptr, nullptr, nullptr, user, error);
 }
 
 HookStatus Hook::install_replace(void* target, ReplaceCallback replace, void* user,
                                  std::string& error) {
-    return install_impl(target, nullptr, replace, user, error);
+    return install_impl(target, nullptr, replace, nullptr, nullptr, user, error);
+}
+
+HookStatus Hook::install_detour(void* target, void* detour, void** original, std::string& error) {
+    return install_impl(target, nullptr, nullptr, detour, original, nullptr, error);
 }
 
 HookStatus Hook::remove(void* target, std::string& error) {
@@ -759,25 +974,44 @@ HookStatus Hook::remove(void* target, std::string& error) {
         error = "no hook at this location";
         return HookStatus::target_invalid;
     }
+    return remove_entry_locked(e, error);
+#endif
+}
 
-    DWORD old_protect = 0;
-    if (!VirtualProtect(target, e->len, PAGE_EXECUTE_READWRITE, &old_protect)) {
-        error = "memory protection at the target not changeable";
-        return HookStatus::write_failed;
+HookStatus Hook::remove_detour(void* target, void* detour, std::string& error) {
+    error.clear();
+#if !defined(_WIN64)
+    (void)target; (void)detour;
+    error = "hooks are only built for x64";
+    return HookStatus::unsupported_arch;
+#else
+    if (!target || !detour) {
+        error = "invalid target or invalid detour";
+        return HookStatus::target_invalid;
     }
-    write_code(target, e->original, e->len);
-    DWORD ignored = 0;
-    VirtualProtect(target, e->len, old_protect, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), target, e->len);
-
-    e->slots->count.store(0, std::memory_order_release);
-    {
-        auto* slot = reinterpret_cast<volatile LONG64*>(
-            reinterpret_cast<std::uintptr_t>(e->page) + kDispatchSlot);
-        InterlockedExchange64(slot, static_cast<LONG64>(
-            reinterpret_cast<std::uintptr_t>(e->page) + kRetByte));
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Entry* e = find_entry(target);
+    if (!e || e->detours.empty()) {
+        error = "no detour at this location";
+        return HookStatus::target_invalid;
     }
-    g_entries.erase(g_entries.begin() + (e - g_entries.data()));
+    auto it = e->detours.begin();
+    while (it != e->detours.end() && it->detour != detour) ++it;
+    if (it == e->detours.end()) {
+        error = "this detour is not here";
+        return HookStatus::target_invalid;
+    }
+    e->detours.erase(it);
+    // Re-link what is left: the oldest detour calls the overwritten code,
+    // every later one the detour installed before it.
+    void* next = reinterpret_cast<void*>(
+        reinterpret_cast<std::uintptr_t>(e->page) + kTrampOffset);
+    for (auto& link : e->detours) {
+        if (link.original) *link.original = next;
+        next = link.detour;
+    }
+    if (e->detours.empty()) return remove_entry_locked(e, error);
+    set_relay(e->page, e->detours.back().detour);
     return HookStatus::ok;
 #endif
 }
@@ -806,6 +1040,8 @@ HookStatus Hook::remove_replace(void* target, ReplaceCallback replace, void* use
         error = "this replacement is not here";
         return HookStatus::target_invalid;
     }
+    // Switch the slot off instead of moving it: a thread of the engine
+    // may be reading the list right now.
     s->items[at].replace.store(nullptr, std::memory_order_release);
     return HookStatus::ok;
 #endif
@@ -837,6 +1073,8 @@ HookStatus Hook::remove_callback(void* target, HookCallback callback, void* user
             error = "this callback is not here";
             return HookStatus::target_invalid;
         }
+        // Switch the slot off instead of moving it: a thread of the engine
+        // may be reading the list right now.
         s->items[at].callback.store(nullptr, std::memory_order_release);
         last = true;
         for (std::uint32_t i = 0; i < n; ++i) {
@@ -885,6 +1123,8 @@ std::size_t Hook::remove_all(unsigned timeout_ms) {
         std::string ignored;
         if (remove(t, ignored) == HookStatus::ok) ++removed;
     }
+    // Threads that have already read the old dispatcher pointer still
+    // arrive. Wait briefly, then wait for zero running until the time limit.
     Sleep(20);
     const ULONGLONG until = GetTickCount64() + timeout_ms;
     while (g_inflight.load(std::memory_order_acquire) > 0 && GetTickCount64() < until) Sleep(1);
@@ -906,6 +1146,11 @@ std::uint64_t Hook::arg(unsigned index) {
     static constexpr unsigned kRegister[4] = {3, 2, 1, 0};   // rcx, rdx, r8, r9
     if (index < 4) return a[kRegister[index]];
     return a[5 + index];   // +0x28 + 8 * index
+}
+
+std::uintptr_t Hook::return_slot() {
+    const std::uint64_t* a = t_args;
+    return a ? reinterpret_cast<std::uintptr_t>(a + 4) : 0;   // +0x20: the return address
 }
 
 void* Hook::arg2() {

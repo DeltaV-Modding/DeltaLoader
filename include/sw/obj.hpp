@@ -1,3 +1,30 @@
+// obj.hpp - a handle to a living object of the game.
+//
+// Purpose: a modder shall not see a pointer. A pointer to an object of
+// the game is only valid until the object is destroyed, and the modder
+// cannot know when that happens. A handle is a checked reference:
+//
+//   sw::Obj o = sw::Objects::instance().observe(address, "c_scene_ropes");
+//   if (o.alive()) { o.address(); }
+//
+// What the handle guarantees:
+//   * The address stays inside the registry. The mod cannot read or
+//     write it by accident, and it cannot pass it around.
+//   * Every use checks the slot and the generation. An object that was
+//     destroyed and whose memory was reused afterwards produces a
+//     handle with an old generation - the check fails.
+//   * The class of the object comes from the RTTI of the game
+//     (Runtime::class_of), not from a guess.
+//
+// What the handle does NOT guarantee:
+//   * That the object is alive. alive() answers that, and the answer is
+//     a check, not knowledge: the destructor of a class is not mapped
+//     for every class (see REPORT.md).
+//   * That a field offset means what its name says. A field is only
+//     named if the mapping proves the name.
+//
+// The registry is per module: every mod DLL has its own, so two mods
+// cannot see each other's objects.
 #pragma once
 
 #include <cstddef>
@@ -32,6 +59,13 @@ public:
     // The object is an instance of this class (or of a derived one).
     bool is(std::string_view cls) const noexcept;
 
+    // Reads / writes a field at a byte offset of the object. The handle is
+    // checked, the memory is checked for readability, and nothing is
+    // written to a dead object. Returns false on any failure. The offset
+    // is the only number the mod has to know; no pointer is involved.
+    //
+    //   float x = 0;
+    //   if (obj.get(0x08, x)) obj.set(0x08, x + 1.0f);
     template <typename T>
     bool get(std::size_t offset, T& out) const noexcept {
         return read_bytes(offset, &out, sizeof(T));

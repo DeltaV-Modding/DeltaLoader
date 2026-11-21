@@ -1,3 +1,29 @@
+// discord.hpp - Discord Rich Presence through the local Discord pipe (no server, no SDK).
+//
+// What is proven (the documented protocol of Discord's local IPC, and the tests of this repository with a fake Discord):
+//   * Discord listens on the named pipes \\.\pipe\discord-ipc-0 .. 9. A frame is: uint32 opcode, uint32 length, JSON.
+//   * Opcode 0 is the handshake {"v":1,"client_id":"<application id>"}; Discord answers with a frame whose JSON has
+//     "evt":"READY". Then opcode 1 frames carry commands: SET_ACTIVITY with {"pid":N,"activity":{...}} (null clears).
+//   * The activity may hold details and state (two lines), timestamps.start, assets (large/small image by the NAME of an art
+//     asset of the application), and up to two buttons {label, url}. Discord shows the buttons to other people only.
+//
+// What it does here: a thread connects (and reconnects every retry_ms), asks the provider once per period for what to show
+// and sends the activity when it changed. stop() clears the activity and closes the pipe. Everything fails quietly when Discord is
+// not running.
+//
+//   #include "sw/discord.hpp"
+//
+//   static bool provider(sw::discord::Presence& p, void*) { p.details = "In the main menu"; p.state = "5 mods"; return true; }
+//
+//   sw::discord::Config config;
+//   config.client_id = "1566180664066318356";
+//   config.large_image = "logo";
+//   config.buttons = {{"Download", "https://stormworks-tools.com/"}};
+//   sw::discord::start(config, &provider, nullptr);
+//   ...
+//   sw::discord::stop();
+//
+// Not tested against a real Discord (only against a fake one in api_test).
 #pragma once
 
 #include <cstdint>

@@ -1,3 +1,24 @@
+// settings.hpp - the settings of the server by name.
+//
+// The settings are the game variables that have names. server.setGameSetting
+// compares the given name with 36 names and writes the value into the
+// state of the server; the state is reached with game_settings_get
+// (0x296940), which takes no argument.
+//
+//   #include "sw/settings.hpp"
+//
+//   bool value = false;
+//   if (sw::settings::get_bool("infinite_fuel", value)) {
+//       sw::mod::log("infinite fuel is %s", value ? "on" : "off");
+//       sw::settings::set_bool("infinite_fuel", !value);
+//   }
+//
+// What is written is the same as what server.setGameSetting writes: the
+// handler does nothing else with the value. The server can overwrite it
+// again - the settings belong to the server.
+//
+// The names and their offsets are measured (REPORT 3.82, the table
+// mapping/v<version>/settings_map.tsv).
 #pragma once
 
 #include <cstdint>

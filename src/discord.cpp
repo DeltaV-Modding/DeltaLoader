@@ -130,7 +130,7 @@ bool connect(const Config& config, Pipe& pipe) {
             pipe.close();
             continue;
         }
-        for (int w = 0; w < 50 && !g_stop.load(); ++w) {   // READY, about 5s at most
+        for (int w = 0; w < 50 && !g_stop.load(); ++w) {   // READY, about 5 s at most
             bool ready = false;
             if (!drain(pipe, ready)) break;
             if (ready) return true;

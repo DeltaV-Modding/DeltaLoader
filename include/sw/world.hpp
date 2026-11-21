@@ -1,3 +1,33 @@
+// world.hpp - the world of the game by name: the level, its islands, its
+// tiles and the sea.
+//
+// Built only from what the mapping and the mods of this repository proved
+// in the game (sw/protos.hpp, REPORT 3.16 and 3.16a): the tile system, the
+// level, the island list of the level, the cells of the level and the
+// ocean depth. No address and no pointer in the mod.
+//
+//   #include "sw/world.hpp"
+//
+//   sw::world::watch();                         // once, in sw_mod_start
+//   ...
+//   if (sw::world::ready()) {
+//       const auto level = sw::world::level();
+//       sw::mod::log("the level starts at %d, %d", level.origin_x, level.origin_y);
+//
+//       for (const auto& island : sw::world::islands())   // the grid cells
+//           sw::mod::log("island at %d, %d", island.gx, island.gy);
+//
+//       sw::mod::log("%d tiles on the level", sw::world::tile_count());
+//
+//       float d = sw::world::sea_floor(10, -20);           // the depth at a cell
+//   }
+//
+// The world exists only while a game is loaded. watch() hooks the moment in
+// which the game places its tiles and remembers the tile system; before
+// that, ready() is false. Load a game after the mod started (or reload the
+// savegame) to make it ready.
+//
+// x64 only. Under 32 bit watch() returns false and ready() stays false.
 #pragma once
 
 #include <string>

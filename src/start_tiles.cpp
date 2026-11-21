@@ -256,6 +256,8 @@ bool key_ok(const std::string& key) {
     return true;
 }
 
+// The tile that the player chose as the start: the string the game keeps at
+// settings + 0x10 when the game is started (0x846300).
 std::string chosen_start_tile() {
     if (!sw::protos::GameSettings) return {};
     const std::uintptr_t settings = sw::protos::GameSettings();
@@ -272,6 +274,9 @@ bool same_name(const std::string& a, const std::string& b) {
     return true;
 }
 
+// After the game placed its tiles AND the tiles that mods queued (tiles_placed_late, REPORT 3.126). If the player chose a card of the
+// mod, the tile has to be in the world, because the game finds the start by
+// the name of the cell.
 void on_tiles_placed(const sw::tiles::EventInfo&, void*) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_last_start.clear();
@@ -290,6 +295,8 @@ void on_tiles_placed(const sw::tiles::EventInfo&, void*) {
         }
         std::string error;
         if (!b.fixed_cell) {
+            // Nobody placed the tile: draw a free cell like the game does for its random islands (25 to 100 cells from the origin).
+            // (The nearest free cell around the origin, which this used to take, is the cell next to the hospital island.)
             if (sw::tiles::place_random(b.key + ".xml", 0, 0, 25, 100, error))
                 g_last_start = full + ": not in the world, queued at a random cell 25 to 100 cells from the origin";
             else
@@ -305,12 +312,15 @@ void on_tiles_placed(const sw::tiles::EventInfo&, void*) {
     }
 }
 
+// The game calls this for every card of the page; it hands us the state and
+// the context that the call needs.
 void on_add_base(void*, void*) {
     if (g_injecting) return;
     g_state.store(static_cast<std::uintptr_t>(sw::Hook::arg(0)), std::memory_order_relaxed);
     g_ctx.store(reinterpret_cast<void*>(sw::Hook::arg(1)), std::memory_order_relaxed);
 }
 
+// The menu object that belongs to the state of the game.
 std::uintptr_t menu_of(std::uintptr_t state) {
     std::uintptr_t interface = 0, menu = 0;
     if (!state || !read_at(state + kOffStateInterface, interface) || !interface) return 0;
@@ -347,8 +357,13 @@ bool watch() {
     auto& rt = sw::Runtime::get();
     if (!sw::protos::bind(rt)) return false;
     std::string error;
-    if (rt.hook_rva(kRvaMenuTick, &on_menu_tick, nullptr, error) != sw::HookStatus::ok) return false;
-    if (rt.hook_rva(kRvaAddBase, &on_add_base, nullptr, error) != sw::HookStatus::ok) return false;
+    // The dedicated server has no main menu (no c_ui_main_menu_new_game_view in its RTTI, REPORT 3.219): no cards there. Its start
+    // tile is the base_island of server_config.xml, the same game setting (+0x10) the menu writes, so a card's tile of a mod is still
+    // put into the world when the server names it.
+    if (!rt.server()) {
+        if (rt.hook_rva(kRvaMenuTick, &on_menu_tick, nullptr, error) != sw::HookStatus::ok) return false;
+        if (rt.hook_rva(kRvaAddBase, &on_add_base, nullptr, error) != sw::HookStatus::ok) return false;
+    }
     // The tile of the chosen card has to be in the world at the start.
     if (!sw::tiles::watch() ||
         !sw::tiles::on(sw::tiles::Event::tiles_placed_late, &on_tiles_placed, nullptr, error))
@@ -381,6 +396,8 @@ bool add_base(const Base& base, std::string& error) {
         error = "rom\\data\\tiles\\" + base.key + ".xml does not exist";
         return false;
     }
+    // A tile whose xml names a mesh that is not there crashes the tile loader when the player comes near
+    // (crash 2026-10-29, null list below tiles_stream_update): refuse such a card.
     {
         std::ifstream in(std::filesystem::path(folder + wkey + L".xml"), std::ios::binary);
         const std::string xml((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -400,7 +417,7 @@ bool add_base(const Base& base, std::string& error) {
             const bool part_volcanic = xml.find("is_volcanic=\"true\"", de) != std::string::npos;
             const bool def_volcanic = xml.substr(d, de - d).find("is_volcanic=\"true\"") != std::string::npos;
             if (part_volcanic && !def_volcanic) {
-                error = base.key + ".xml has volcanic parts but the definition lacks is_volcanic=\"true\"";
+                error = base.key + ".xml has volcanic parts but the definition lacks is_volcanic=\"true\" (REPORT 3.127)";
                 return false;
             }
         }
@@ -411,6 +428,7 @@ bool add_base(const Base& base, std::string& error) {
             error = "rom\\data\\tiles\\" + base.key + "_map_geometry.bin is missing; the virtual file system cannot create files in rom, so supply this file in the mod folder";
             return false;
         }
+        // The name of the picture file is always <key>_map_geometry.bin.
         const std::string template_key =
             base.geometry_template.empty() ? "moon_surface_0_0" : base.geometry_template;
         if (!key_ok(template_key)) {

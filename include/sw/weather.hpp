@@ -1,3 +1,41 @@
+// weather.hpp - weather, wind, time of day and the wave event by name.
+//
+// Built only from what mapping/<version>/weather.tsv proves (REPORT 3.117, work/gen_weather.js):
+//
+//   PROVEN   the environment object E (the object that Lua reaches as [c_script_operators+0x10]+0xbade8):
+//            fog/rain/wind that server.setWeather writes (E+0x94/0x9c/0xa4), the wind direction
+//            (E+0xa8, radians), the time of day in ticks (E+0xd8, a day is day_length * 3600 ticks),
+//            the sampler that server.getWeather calls (0x2c3d40), and the wave event block of
+//            spawnTsunami / spawnRogueWave (E - 0x98c ...).
+//   PROVEN (follow-up, REPORT 3.121 part 2): fog/rain/wind "current" (E+0x90/0x98/0xa0) step 1 percent per tick
+//            towards the set values while the game setting override_weather is on; the Lua "temp" key is a 0..1
+//            warmth value, the temperature in Celsius comes from 0x2c3be0, snow = clamp(-T,0,5)/5; the three noise
+//            inputs E+0xac/0xb0/0xb4 (phase, 11 day season, day cycle); the override flags (game settings +0x3f/
+//            +0x40/+0x41, "stepping" is their inverse); the tornado ring (E+0x78, stride 0xa0) with named fields.
+//   NOT PROVEN (nothing is offered): ocean wave height or speed (not a field of E), the noise image loading,
+//            the Lua list of spawnTornado (0x5d56f0), a pointer to E that does not come from a hook.
+//
+//   #include "sw/weather.hpp"
+//
+//   sw::weather::watch();                       // once, in sw_mod_start
+//   ...
+//   if (sw::weather::ready()) {
+//       sw::weather::Weather w;
+//       sw::weather::set_values(w);             // what setWeather wrote
+//       sw::weather::set_weather(0.0f, 1.0f, 0.5f);   // fog, rain, wind (like server.setWeather)
+//       sw::weather::set_wind_direction(1.57f);       // radians
+//       sw::weather::TimeOfDay t;  sw::weather::time_of_day(t);
+//       sw::weather::set_time_fraction(0.5f);         // noon
+//   }
+//
+// watch() hooks the weather sampler and the height-like sampler of the game (both take E as argument 1 and
+// run while a world is loaded) and remembers E. Until one of them ran, ready() is false.
+//
+// The setters write the fields directly, like the packet handler does on the client. They do NOT send the
+// change to other players: on a server the game's own network path (the packets c2s 42, 73, 49) is the way to
+// do that. Every access checks that the memory is readable and refuses (false) otherwise.
+//
+// x64 only. Under 32 bit every function returns false.
 #pragma once
 
 #include <cstdint>

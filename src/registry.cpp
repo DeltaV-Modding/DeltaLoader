@@ -10,10 +10,13 @@ namespace sw {
 
 namespace {
 
+// A slot that is free for a new object. The generation of a free slot is
+// not reset - the old handles of the slot stay invalid.
 constexpr std::uint32_t kNoClass = 0xffffffffu;
 
 }  // namespace
 
+// ---------------------------------------------------------------- Obj
 
 bool Obj::valid() const noexcept {
     if (slot_ == kInvalidSlot) return false;
@@ -68,6 +71,7 @@ bool Obj::operator==(const Obj& other) const noexcept {
 
 bool Obj::operator!=(const Obj& other) const noexcept { return !(*this == other); }
 
+// ---------------------------------------------------------------- Objects
 
 Objects& Objects::instance() {
     static Objects registry;
@@ -93,6 +97,8 @@ Obj Objects::observe(std::uintptr_t address, std::string_view cls) {
     for (std::size_t i = 0; i < slots_.size(); ++i) {
         Slot& s = slots_[i];
         if (s.address != address) continue;
+        // The address is already known: the old object is gone and a new
+        // one took its place. The generation separates the two.
         s.generation++;
         s.class_id = class_id(cls);
         s.alive = true;
@@ -119,6 +125,8 @@ void Objects::destroy(std::uintptr_t address) {
     for (auto& s : slots_) {
         if (s.address != address) continue;
         s.alive = false;
+        // The generation is raised: every handle of this object is
+        // invalid from now on, also if the memory is reused later.
         s.generation++;
         return;
     }

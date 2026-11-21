@@ -1,3 +1,24 @@
+// views.hpp - named fields of game objects, only where the name is proven.
+//
+// A view wraps an sw::Obj handle and gives its fields real names, so a mod
+// reads `element.x()` instead of `obj.get<float>(0x08)`. There is no pointer
+// and no offset in the mod.
+//
+//   #include "sw/views.hpp"
+//
+//   for (const auto& obj : sw::api::objects("c_ui_element_point_button")) {
+//       sw::views::UiElement e(obj);
+//       if (e && e.visible()) e.set_x(e.x() + 0.1f);
+//   }
+//
+// Which fields have a name: only those that a mod of this repository uses
+// in the running game (mods/version, mods/main_menu, mods/ladebalken) and
+// that sw/protos.hpp documents. The rest of the mapping (class_offsets.tsv,
+// field_offsets.tsv) holds POSITIONS without names; a name there would be a
+// guess, so there is no view for them. A view is added when a field is
+// proven, not before.
+//
+// Every access checks the handle and the memory first (Obj::get / set).
 #pragma once
 
 #include "sw/obj.hpp"
@@ -7,7 +28,8 @@
 
 namespace sw::views {
 
-// The base of all UI elements ("c_ui_element_*"): position, size, anchor, visibility, parent.
+// The base of all UI elements ("c_ui_element_*"): position, size, anchor,
+// visibility, parent. Offsets from sw/protos.hpp (REPORT 3.15).
 class UiElement {
 public:
     explicit UiElement(Obj obj) : obj_(obj) {}

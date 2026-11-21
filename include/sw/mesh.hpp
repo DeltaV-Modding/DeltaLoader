@@ -1,3 +1,35 @@
+// mesh.hpp - the mesh files of the game (.mesh): read, change, write.
+//
+// What is proven (REPORT 3.99; checked on all 3653 .mesh files of rom/):
+//
+//   +0   "mesh"
+//   +4   u16 version   (7 in every file)
+//   +6   u16 1         (1 in every file)
+//   +8   u16 vertex count
+//   +10  u16 0x13      (the same in every file; a layout word, not decoded)
+//   +12  u16 0
+//   +14  vertices, 28 bytes each: float x, y, z; u8 r, g, b, a; float nx, ny, nz
+//   then u32 index count, u16 indices (triangles, every index < vertex count)
+//   then u32 submesh count, then the submeshes, 52 bytes plus the name each:
+//        u16 0 | u32 index count | u16 a | u16 b | float min[3] | float max[3] |
+//        u16 0 | u16 name length | name | float 1, 1, 1 | u16 c
+//   The submeshes use the index array one after the other: the sum of their
+//   index counts is the index count of the mesh (true in all 3653 files). The
+//   names are "ID<number>" in the files of the game. The meaning of a, b and c is
+//   not known (b is 1 for a small first submesh of some islands, c is non-zero in
+//   252 of 3905 records); they are kept and written back as they are.
+//
+// A mesh from nothing: add_submesh() makes a record for the whole index array.
+//
+//   #include "sw/mesh.hpp"
+//
+//   sw::gfx::Mesh m;
+//   std::string error;
+//   sw::gfx::read_mesh("box.mesh", m, error);
+//   for (auto& v : m.vertices) v.y *= 2.0f;          // twice as high
+//   sw::gfx::write_mesh("tall_box.mesh", m, error);  // a NEW file
+//
+// No game is needed. write_mesh refuses the path that was read from.
 #pragma once
 
 #include <array>

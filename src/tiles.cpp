@@ -4,6 +4,7 @@
 #include "sw/protos.hpp"
 #include "sw/runtime.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -11,9 +12,12 @@
 
 namespace sw::tiles {
 
+// The tables are facts read from the parsers of the game (REPORT 3.83); they
+// need no game and exist on every architecture.
 const std::vector<Section>& sections() {
     constexpr std::string_view kBase = "sets the position";
     constexpr std::string_view kBody = "sets the position; if the matrix of the body differs from the matrix of the object, queues a move of the body for the physics";
+    // Every position is stored only if all three coordinates are finite (REPORT 3.87).
     static const std::vector<Section> table = {
         {"meshes", "mesh", 0x220, 0x10, "c_scene_object_static_mesh", kBase},
         {"physics_objects", "physics_object", 0, 0x28, "c_scene_object_physics_static", kBody},
@@ -72,6 +76,7 @@ const char* state_name(int state) {
 
 namespace {
 
+// tiles_find_cell (0x578f80): (level, grid cell packed as two ints) -> cell or 0.
 constexpr std::uint32_t kRvaCellFind = 0x578f80;
 using CellFindFn = std::uintptr_t (*)(std::uintptr_t level, std::uint64_t packed);
 
@@ -88,6 +93,9 @@ constexpr std::size_t kOffDefFloor = 0x27c;
 constexpr std::size_t kOffDefPurchasable = 0x284;
 constexpr std::size_t kOffDefCost = 0x288;
 
+// The size of a level: +0x28 / +0x2c (cells), next to the origin at +0x30 / +0x34 (tiles_find_cell 0x578f80 reads them).
+constexpr std::size_t kOffLevelSizeX = 0x28, kOffLevelSizeY = 0x2c;
+
 struct Pending {
     std::string file;
     int gx;
@@ -95,8 +103,12 @@ struct Pending {
     bool random = false;   // the cell is drawn from the seed of the world
     int min_distance = 0;
     int max_distance = 0;
+    int level = 0;         // the index of the level (0 Earth, 1 Moon)
+    bool dense = false;    // only the cell itself has to be free, not its neighbours
 };
 
+// The seed of the world: the start structure (the fourth argument of the
+// placement) keeps it at +0x228; world_create copies it to world+0xbaed0.
 constexpr std::size_t kOffStartSeed = 0x228;
 
 std::uint32_t name_hash(const std::string& s) {   // FNV-1a
@@ -134,6 +146,22 @@ std::uintptr_t first_level() {
         !read_at(system + sw::protos::kOffLevelsStart, start) || !levels || cap == 0)
         return 0;
     return levels + sw::protos::kLevelSize * (start % cap);
+}
+
+// 0x578f80 (tiles_find_cell): the cell at that grid cell, or 0. Defined below; place_pending() needs it here.
+bool lookup_cell(std::uintptr_t level, int gx, int gy, std::uintptr_t& cell);
+
+// The level with this index in the ring (0 = the first one). 0 when there is no such level.
+std::uintptr_t level_at(int index) {
+    const std::uintptr_t system = g_system.load(std::memory_order_relaxed);
+    std::uintptr_t levels = 0;
+    std::uint32_t cap = 0, start = 0, count = 0;
+    // The ring has room for 32 levels but holds only count of them (REPORT 3.154o): an index beyond the count is an element that was never constructed.
+    if (index < 0 || !system || !read_at(system + sw::protos::kOffLevels, levels) || !read_at(system + sw::protos::kOffLevelsCap, cap) ||
+        !read_at(system + sw::protos::kOffLevelsStart, start) || !read_at(system + sw::protos::kOffLevelsCount, count) || !levels || cap == 0 ||
+        static_cast<std::uint32_t>(index) >= cap || static_cast<std::uint32_t>(index) >= count)
+        return 0;
+    return levels + sw::protos::kLevelSize * ((start + static_cast<std::uint32_t>(index)) % cap);
 }
 
 bool build_name(sw::protos::MmString& s, const std::string& text) {
@@ -179,6 +207,17 @@ bool is_free(std::uintptr_t level, int rx, int ry) {
     return empty;
 }
 
+// The rectangle (relative cells, both corners included) holds no cell.
+bool area_free(std::uintptr_t level, int rx0, int ry0, int rx1, int ry1) {
+    const int min[2] = {rx0, ry0};
+    const int max[2] = {rx1, ry1};
+    sw::protos::AreaResult result{};
+    sw::protos::Area(level, &result, min, max);
+    const bool empty = result.count == 0;
+    if (result.capacity != 0 && result.data) sw::protos::Free(result.data);
+    return empty;
+}
+
 void dispatch(const EventInfo& info);
 
 void on_placement(void*, void*) {
@@ -192,20 +231,23 @@ void on_placement(void*, void*) {
 void place_pending(bool first) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (first) g_report.clear();
-    const std::uintptr_t level = first_level();
+    const std::uintptr_t first_lv = first_level();
     const std::uintptr_t system = g_system.load();
-    if (!level || g_pending.empty()) return;
+    if (!first_lv || g_pending.empty()) return;
 
-    std::int32_t ux = 0, uy = 0;
-    if (!read_at(level + sw::protos::kOffOriginX, ux) || !read_at(level + sw::protos::kOffOriginY, uy)) {
-        g_report.push_back("the level is not readable - nothing placed");
-        return;
-    }
     unsigned placed = 0;
     for (const Pending& p : g_pending) {
+        const std::uintptr_t level = p.level == 0 ? first_lv : level_at(p.level);
+        std::int32_t ux = 0, uy = 0;
+        if (!level || !read_at(level + sw::protos::kOffOriginX, ux) || !read_at(level + sw::protos::kOffOriginY, uy)) {
+            g_report.push_back(p.file + ": level " + std::to_string(p.level) + " is not there or not readable");
+            continue;
+        }
         int gx = p.gx;
         int gy = p.gy;
         if (p.random) {
+            // The draws of the game's random placement: an offset in a ring
+            // around the centre, with the generator of the C runtime.
             std::int32_t seed = 0;
             read_at(static_cast<std::uintptr_t>(g_a[4]) + kOffStartSeed, seed);
             std::uint32_t s = static_cast<std::uint32_t>(seed) ^ name_hash(p.file);
@@ -243,12 +285,20 @@ void place_pending(bool first) {
             g_report.push_back(p.file + ": outside the level");
             continue;
         }
+        // The area call can only take -128..127, but a level may be smaller: tiles_find_cell 0x578f80 finds a cell only
+        // inside origin +- size / 2 and returns 0 outside, which would look like a free cell here.
+        std::int32_t lsx = 0, lsy = 0;
+        if (read_at(level + kOffLevelSizeX, lsx) && read_at(level + kOffLevelSizeY, lsy) &&
+            (rx < -lsx / 2 || rx >= lsx / 2 || ry < -lsy / 2 || ry >= lsy / 2)) {
+            g_report.push_back(p.file + ": outside the level");
+            continue;
+        }
         const std::uintptr_t def = find_definition(p.file);
         if (!def) {
             g_report.push_back(p.file + ": the game has no definition of this file");
             continue;
         }
-        if (!is_free(level, rx, ry)) {
+        if (p.dense ? !area_free(level, rx, ry, rx, ry) : !is_free(level, rx, ry)) {
             g_report.push_back(p.file + ": the cell or a neighbour is taken");
             continue;
         }
@@ -259,14 +309,17 @@ void place_pending(bool first) {
         }
         sw::protos::CellSet(level, g_a[2], g_a[3], g_a[5], g_a[6], g_a[7], 0, g_a[8], g_a[9],
                             g_a[10], g_a[11], gx, gy, &name, def, g_a[13] & 0xff);
-        release_name(name);
+        release_name(name);   // the game copied the name into the cell
         ++placed;
-        g_report.push_back(p.file + ": placed at " + std::to_string(gx) + ", " + std::to_string(gy));
+        g_report.push_back(p.file + ": placed at " + std::to_string(gx) + ", " + std::to_string(gy) + (p.level ? " in level " + std::to_string(p.level) : std::string()));
     }
+    // The islands have to enter the wave grid, as at the end of the placement.
     if (placed && sw::protos::WaveRaster) sw::protos::WaveRaster(system, g_a[3]);
     g_pending.clear();
 }
 
+// Directly after the game placed its tiles. First the event tiles_placed (mods queue their tiles), then the queued tiles are placed, then
+// tiles_placed_late (the start card of a mod looks whether its tile is in the world - REPORT 3.126), and what that queued is placed too.
 void on_afterwards(void* self, void*) {
     if (!g_captured.exchange(false)) return;
     if (reinterpret_cast<std::uint64_t>(self) != g_a[9]) return;   // the other call sites
@@ -416,6 +469,84 @@ std::vector<Cell> cells() {
     return cells_in(ux - half, uy - half, ux + half - 1, uy + half - 1);
 }
 
+bool placeable_bounds(int& min_gx, int& min_gy, int& max_gx, int& max_gy) { return placeable_bounds_in(0, min_gx, min_gy, max_gx, max_gy); }
+
+int level_count() {
+    const std::uintptr_t system = g_system.load(std::memory_order_relaxed);
+    std::uint32_t cap = 0, count = 0;
+    if (!system || !read_at(system + sw::protos::kOffLevelsCap, cap) || !read_at(system + sw::protos::kOffLevelsCount, count)) return 0;
+    return static_cast<int>(std::min(cap, count));
+}
+
+std::vector<Cell> cells_in_level(int level_index, int min_gx, int min_gy, int max_gx, int max_gy) {
+    std::vector<Cell> out;
+    const std::uintptr_t level = level_index == 0 ? first_level() : level_at(level_index);
+    if (!level || max_gx < min_gx || max_gy < min_gy) return out;
+    for (int gx = min_gx; gx <= max_gx; ++gx)
+        for (int gy = min_gy; gy <= max_gy; ++gy) {
+            std::uintptr_t cell = 0;
+            Cell c;
+            if (lookup_cell(level, gx, gy, cell) && read_cell(cell, c)) out.push_back(std::move(c));
+        }
+    return out;
+}
+
+bool place_in_level(int level, std::string_view file, int gx, int gy, std::string& error, bool dense) {
+    if (!g_watching) {
+        error = "call sw::tiles::watch() first";
+        return false;
+    }
+    if (level < 0 || level > 15) {
+        error = "the level index has to be 0..15";
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Pending p{std::string(file), gx, gy};
+    p.level = level;
+    p.dense = dense;
+    g_pending.push_back(std::move(p));
+    return true;
+}
+
+// The size of a level: +0x28 / +0x2c (cells), next to the origin at +0x30 / +0x34 (tiles_find_cell 0x578f80 reads them).
+// The constants are declared at the top of this namespace (place_pending() needs them too).
+
+bool level_size(int level_index, int& size_x, int& size_y, int& origin_x, int& origin_y) {
+    const std::uintptr_t level = level_index == 0 ? first_level() : level_at(level_index);
+    std::int32_t sx = 0, sy = 0, ux = 0, uy = 0;
+    if (!level || !read_at(level + kOffLevelSizeX, sx) || !read_at(level + kOffLevelSizeY, sy) || !read_at(level + sw::protos::kOffOriginX, ux) ||
+        !read_at(level + sw::protos::kOffOriginY, uy))
+        return false;
+    size_x = sx, size_y = sy, origin_x = ux, origin_y = uy;
+    return true;
+}
+
+bool set_level_size(int level_index, int size_x, int size_y) {
+    if (size_x < 2 || size_y < 2 || size_x > 2 * sw::protos::kAreaAxis || size_y > 2 * sw::protos::kAreaAxis || (size_x & 1) || (size_y & 1)) return false;
+    const std::uintptr_t level = level_index == 0 ? first_level() : level_at(level_index);
+    if (!level || !sw::Runtime::get().readable(reinterpret_cast<const void*>(level + kOffLevelSizeX), 8)) return false;
+    const std::int32_t values[2] = {size_x, size_y};
+    std::memcpy(reinterpret_cast<void*>(level + kOffLevelSizeX), values, sizeof(values));
+    return true;
+}
+
+bool area_empty(int level_index, int min_gx, int min_gy, int max_gx, int max_gy) {
+    int sx = 0, sy = 0, ux = 0, uy = 0;
+    const std::uintptr_t level = level_index == 0 ? first_level() : level_at(level_index);
+    if (!level || !sw::protos::Area || !level_size(level_index, sx, sy, ux, uy)) return false;
+    return area_free(level, min_gx - ux, min_gy - uy, max_gx - ux, max_gy - uy);
+}
+
+bool placeable_bounds_in(int level_index, int& min_gx, int& min_gy, int& max_gx, int& max_gy) {
+    int sx = 0, sy = 0, ux = 0, uy = 0;
+    if (!level_size(level_index, sx, sy, ux, uy)) return false;
+    // A tile needs its eight neighbours in the quadtree (place_pending: rx - 1 >= -128, rx + 1 < 128) and has to be found (inside size / 2).
+    const int hx = std::min(sx / 2, static_cast<int>(sw::protos::kAreaAxis)), hy = std::min(sy / 2, static_cast<int>(sw::protos::kAreaAxis));
+    min_gx = ux - hx + 1, min_gy = uy - hy + 1;
+    max_gx = ux + hx - 2, max_gy = uy + hy - 2;
+    return min_gx <= max_gx && min_gy <= max_gy;
+}
+
 bool is_free(int gx, int gy) {
     const std::uintptr_t level = first_level();
     std::int32_t ux = 0, uy = 0;
@@ -427,6 +558,19 @@ bool is_free(int gx, int gy) {
     const int limit = sw::protos::kAreaAxis;
     if (rx - 1 < -limit || ry - 1 < -limit || rx + 1 >= limit || ry + 1 >= limit) return false;
     return is_free(level, rx, ry);
+}
+
+bool is_empty_in(int level_index, int gx, int gy) {
+    const std::uintptr_t level = level_index == 0 ? first_level() : level_at(level_index);
+    if (!level || level_index < 0 || level_index > 15) return false;
+    std::uintptr_t cell = 0;
+    if (lookup_cell(level, gx, gy, cell)) return false;
+    // lookup_cell() returns 0 for a cell outside the level as well, so check the window too: a cell outside cannot be
+    // placed and the answer must not pretend that it is free.
+    int sx = 0, sy = 0, ox = 0, oy = 0;
+    if (!level_size(level_index, sx, sy, ox, oy)) return false;
+    const int hx = sx / 2, hy = sy / 2;
+    return gx >= ox - hx && gx < ox + hx && gy >= oy - hy && gy < oy + hy;
 }
 
 bool watch() {
@@ -559,6 +703,18 @@ bool off(Event, EventCallback, void*) { return false; }
 std::vector<Cell> cells() { return {}; }
 std::vector<Cell> cells_in(int, int, int, int) { return {}; }
 bool is_free(int, int) { return false; }
+bool is_empty_in(int, int, int) { return false; }
+bool placeable_bounds(int&, int&, int&, int&) { return false; }
+int level_count() { return 0; }
+bool placeable_bounds_in(int, int&, int&, int&, int&) { return false; }
+bool level_size(int, int&, int&, int&, int&) { return false; }
+bool set_level_size(int, int, int) { return false; }
+std::vector<Cell> cells_in_level(int, int, int, int, int) { return {}; }
+bool area_empty(int, int, int, int, int) { return false; }
+bool place_in_level(int, std::string_view, int, int, std::string& error, bool) {
+    error = "only in the 64 bit build";
+    return false;
+}
 
 #endif
 

@@ -1,4 +1,5 @@
-// This was generated.
+// generated_weather.hpp - made by work/gen_weather.js from the game file. NEVER edited by hand.
+// stormworks64.exe, v1.15.25 Build 26275574 (REPORT 3.117). Offsets are relative to the environment object E.
 #pragma once
 #include <cstdint>
 namespace sw::weather::map {

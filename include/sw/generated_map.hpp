@@ -1,4 +1,11 @@
-// This is generated.
+// Stormworks Engine-API - native bridge, generated mapping header
+//
+// Generated automatically from stormworks64.yaml (1.15.27, build 26715145, x86_64).
+// Contains exclusively our own static observations: names, addresses,
+// sizes, byte signatures. No game code, no assets, no binary data.
+//
+// DO NOT EDIT BY HAND. Generator: work/gen_native.js
+//
 #pragma once
 #include <array>
 #include <cstddef>

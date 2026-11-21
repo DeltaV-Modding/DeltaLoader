@@ -17,6 +17,7 @@ namespace sw::ui::main_menu {
 
 namespace {
 
+// Layout measured for the elements of the engine (see mods/version).
 constexpr std::size_t kOffParent = 0x20;
 constexpr std::size_t kOffChildList = 0x30;
 constexpr std::size_t kOffAction = 0x90;
@@ -26,7 +27,7 @@ constexpr std::size_t kViewButtonFields[] = {0x80, 0x70, 0x78, 0x98, 0x88, 0x90}
 constexpr std::size_t kSlotInit = 1;
 constexpr std::size_t kSlotAttach = 29;
 constexpr std::uint32_t kVtablePointButton = 0xaf39b8;
-constexpr std::uint32_t kVtableText = 0xbad840;   // c_ui_element_text
+constexpr std::uint32_t kVtableText = 0xbad840;   // c_ui_element_text (RTTI)
 constexpr float kArg9 = 0.42f;
 constexpr float kArg10 = 0.14f;
 
@@ -101,6 +102,8 @@ void give_up(const char* reason) {
     g_gave_up = true;
 }
 
+// A text element, built as the loading screen of the game builds its text
+// (REPORT 3.15c): memory of 0xC8 bytes, the constructor takes over the string.
 bool build_text(Item& item, std::uintptr_t ctx, std::uintptr_t parent) {
     MmString text{};
     if (!build_string(text, item.text.c_str())) {
@@ -183,6 +186,7 @@ void on_view_tick(void* self, void*) {
     const std::uintptr_t ctx = g_ctx.load(std::memory_order_relaxed);
     if (g_gave_up || !ctx) return;
 
+    // A button of the menu column is the reference for the parent.
     std::uintptr_t model = 0;
     for (std::size_t off : kViewButtonFields) {
         std::uintptr_t candidate = 0;
@@ -257,6 +261,8 @@ bool add_button(const char* text, const char* icon, Anchor anchor, ClickCallback
 
 void clear() {
     std::lock_guard<std::mutex> lock(g_mutex);
+    // Release the callbacks: the game would otherwise jump into the DLL
+    // after it is unloaded.
     if (g_ready) {
         for (auto& item : g_items) {
             if (item.element && has_vtable(item.element, g_buttonVtable))

@@ -11,6 +11,8 @@ namespace sw::Instances {
 
 namespace {
 
+// Upper limit per class: keeps the memory small if a class is created
+// very often (particles and the like). Dead entries are discarded first.
 constexpr std::size_t kMaxPerClass = 100000;
 
 struct Tracked {
@@ -29,11 +31,14 @@ Tracked* find(std::string_view cls) {
     return nullptr;
 }
 
+// Runs on the thread of the engine, in the constructor: only remember the pointer.
 void on_constructed(void* self, void* user) {
     auto* t = static_cast<Tracked*>(user);
     const auto obj = reinterpret_cast<std::uintptr_t>(self);
     std::lock_guard<std::mutex> lock(t->mutex);
     if (t->objects.size() >= kMaxPerClass) {
+        // Discard the oldest half - simple and without foreign calls in the
+        // constructor of the game.
         t->objects.erase(t->objects.begin(), t->objects.begin() + kMaxPerClass / 2);
     }
     t->objects.push_back(obj);

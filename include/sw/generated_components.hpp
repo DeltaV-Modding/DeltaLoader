@@ -1,4 +1,11 @@
-// This was generated.
+// The component types of the vehicles - generated mapping header
+//
+// Generated automatically from components.tsv (1.15.23, build
+// 25122525, x86_64). Contains exclusively our own static observations:
+// names, categories.
+//
+// DO NOT EDIT BY HAND. Generator: work/gen_catalogue.js
+//
 #pragma once
 #include <array>
 #include <cstddef>

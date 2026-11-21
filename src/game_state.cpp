@@ -66,8 +66,20 @@ void world_callbacks(WorldEvent event, void* object) {
     }
     for (const auto& e : copy) e.first(event, object, e.second);
 }
-void on_load_world(void* self, void*) { world_callbacks(WorldEvent::load, self); }
-void on_game_unload(void* self, void*) { world_callbacks(WorldEvent::unload, self); }
+// The dedicated server (REPORT 3.219) has no state machine: no c_application, no menu, no editors in its RTTI, only
+// c_application_state_game. There the game state is current while a world is loaded (load world .. game unload, both mapped).
+std::atomic<bool> g_server_world{false};
+bool g_server_watch = false;
+
+void on_load_world(void* self, void*) {
+    if (g_server_watch && !g_server_world.exchange(true)) dispatch({ChangeKind::became_current, Id::none, Id::game, self});
+    world_callbacks(WorldEvent::load, self);
+}
+void on_game_unload(void* self, void*) {
+    world_callbacks(WorldEvent::unload, self);
+    if (g_server_watch && g_server_world.exchange(false)) dispatch({ChangeKind::became_current, Id::game, Id::none, self});
+}
+bool hook_world_locked(std::string& error);
 #endif
 
 }  // namespace
@@ -123,11 +135,8 @@ Id identify(const void* state_object) {
     auto& rt = sw::Runtime::get();
     std::uintptr_t vtable = 0;
     if (!state_object || !rt.attached() || !read_at(reinterpret_cast<std::uintptr_t>(state_object), vtable)) return Id::none;
-    const auto base = rt.base();
-    if (vtable < base) return Id::none;
-    const std::uint64_t rva = vtable - base;
     for (std::size_t i = 0; i < kStateCount; ++i)
-        if (kStates[i].vtable == rva) return static_cast<Id>(kStates[i].id);
+        if (rt.address(static_cast<std::uint32_t>(kStates[i].vtable)) == vtable) return static_cast<Id>(kStates[i].id);
     return Id::none;
 }
 
@@ -137,6 +146,12 @@ bool watch() {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_watching) return true;
     std::string error;
+    if (rt.server()) {
+        if (!hook_world_locked(error)) return false;
+        g_server_watch = true;
+        g_watching = true;
+        return true;
+    }
     if (rt.hook_rva(kUpdateRva, &on_update, nullptr, error) != sw::HookStatus::ok) return false;
     if (rt.hook_rva(kFactoryRva, &on_factory, nullptr, error) != sw::HookStatus::ok) {
         rt.unhook(reinterpret_cast<std::uintptr_t>(rt.at_rva(kUpdateRva)), &on_update, nullptr, error);
@@ -155,7 +170,10 @@ void* current_object() {
     return reinterpret_cast<void*>(object);
 }
 
-Id current() { return identify(current_object()); }
+Id current() {
+    if (g_server_watch) return g_server_world.load() ? Id::game : Id::none;
+    return identify(current_object());
+}
 
 Id requested() {
     std::uint32_t id = 0;
@@ -165,6 +183,7 @@ Id requested() {
 }
 
 Phase phase() {
+    if (g_server_watch) return g_server_world.load() ? Phase::running : Phase::waiting;
     std::uint32_t p = 0;
     const auto m = g_manager.load(std::memory_order_relaxed);
     if (!m || !read_at(m + kOffPhase, p) || p > 4) return Phase::unknown;
@@ -181,19 +200,27 @@ bool on_change(ChangeCallback callback, void* user) {
     return true;
 }
 
+namespace {
+// The two world hooks, once (g_mutex held).
+bool hook_world_locked(std::string& error) {
+    if (g_world_hooked) return true;
+    auto& rt = sw::Runtime::get();
+    if (rt.hook_rva(kLoadWorldRva, &on_load_world, nullptr, error) != sw::HookStatus::ok) return false;
+    if (rt.hook_rva(kGameUnloadRva, &on_game_unload, nullptr, error) != sw::HookStatus::ok) {
+        rt.unhook(reinterpret_cast<std::uintptr_t>(rt.at_rva(kLoadWorldRva)), &on_load_world, nullptr, error);
+        return false;
+    }
+    g_world_hooked = true;
+    return true;
+}
+}  // namespace
+
 bool on_world(WorldCallback callback, void* user) {
     auto& rt = sw::Runtime::get();
     if (!callback || !rt.attached()) return false;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_world_hooked) {
-        std::string error;
-        if (rt.hook_rva(kLoadWorldRva, &on_load_world, nullptr, error) != sw::HookStatus::ok) return false;
-        if (rt.hook_rva(kGameUnloadRva, &on_game_unload, nullptr, error) != sw::HookStatus::ok) {
-            rt.unhook(reinterpret_cast<std::uintptr_t>(rt.at_rva(kLoadWorldRva)), &on_load_world, nullptr, error);
-            return false;
-        }
-        g_world_hooked = true;
-    }
+    std::string error;
+    if (!hook_world_locked(error)) return false;
     for (const auto& e : g_world)
         if (e.first == callback && e.second == user) return false;
     g_world.emplace_back(callback, user);

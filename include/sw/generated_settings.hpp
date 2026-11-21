@@ -1,4 +1,14 @@
-// This is generated.
+// The setting keys of the server - generated mapping header
+//
+// Generated automatically from game_settings.tsv and the result of
+// server.getGameSettings (1.15.23, build 25122525, x86_64).
+// Contains exclusively our own static observations: names, types.
+//
+// The keys are the ones that server.getGameSettings and
+// server.setGameSetting accept - the list is complete and measured.
+//
+// DO NOT EDIT BY HAND. Generator: work/gen_catalogue.js
+//
 #pragma once
 #include <array>
 #include <cstddef>

@@ -74,6 +74,8 @@ struct Slot {
 std::vector<Slot> g_slots;
 void* g_module = nullptr;
 
+// ---- the mapping --------------------------------------------------------------------------------
+// The part of `in` below rom (backslashes, no leading one). false when `in` is not below rom.
 bool to_rel(const State& st, const wchar_t* in, std::wstring& rel) {
     if (!in || !*in) return false;
     std::wstring p(in);
@@ -95,6 +97,7 @@ bool hidden_in_mod(const std::wstring& name) {
     return (l.size() > 12 && l.compare(l.size() - 12, 12, L".placeholder") == 0) || l == L"desktop.ini" || l == L"thumbs.db";
 }
 
+// The path in a mod folder for rel (below rom); the last mod folder that has it wins.
 std::wstring map_to_mod(const State& st, const std::wstring& rel, bool files_only) {
     if (rel.empty()) return std::wstring();
     const std::size_t cut = rel.find(L'\\');
@@ -119,6 +122,7 @@ bool reads_only(DWORD access, DWORD disposition) {
     return (access & writes) == 0 && disposition == OPEN_EXISTING;
 }
 
+// ---- the replacements ----------------------------------------------------------------------------
 HANDLE WINAPI my_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD flags, HANDLE tmpl) {
     Guard guard;
     const auto st = state();
@@ -284,7 +288,7 @@ BOOL WINAPI my_FindClose(HANDLE handle) {
     return g_real.fc(handle);
 }
 
-
+// ---- the import table ----------------------------------------------------------------------------
 bool patch(HMODULE module, const char* dll, const char* function, void* replacement, void** original) {
     auto* base = reinterpret_cast<BYTE*>(module);
     auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);

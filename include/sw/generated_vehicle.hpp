@@ -1,4 +1,5 @@
-// This was generated.
+// generated_vehicle.hpp - made by work/gen_vehicle.js, do not edit by hand.
+// The numbers of mapping/v1.15.27_build26715145/vehicle.tsv for sw/vehicle.hpp.
 #pragma once
 #include <cstddef>
 #include <cstdint>

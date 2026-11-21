@@ -1,4 +1,5 @@
-// This was generated.
+// generated_input.hpp - made by work/gen_input.js from the file of the game. Never edit by hand.
+// Source: mapping/v1.15.27_build26715145/input.tsv (REPORT input chapter).
 #pragma once
 
 #include <cstddef>

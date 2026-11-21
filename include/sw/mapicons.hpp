@@ -1,3 +1,47 @@
+// mapicons.hpp - the icons of the map: what the game has, and new ones next to them.
+//
+// What is proven (REPORT 3.104; static):
+//
+//  * The icons of the map are regions of ONE atlas: graphics/ui/map/atlas_mapicons.txtr
+//    (1024 x 1024, BC3) described by graphics/ui/map/atlas_mapicons.xml (68 regions, each
+//    {name, l, r, b, t} as fractions of the atlas).
+//  * The map object has one slot of 16 bytes per icon. 0x6a05e0 (6973 bytes) fills them:
+//    for each icon it calls 0x6a2120(map, map + offset, name, context, color, scale), where
+//    the name is a region name. kSlots lists the 56 slots with their offset, name, colour
+//    (ARGB) and scale.
+//  * The atlas is added to the sprite rings by graphic_atlas_add_sprites (0x1df3e0),
+//    which gets the path of the XML as its third argument (r8, an mm_string).
+//
+// New icons WITHOUT replacing one: add_icon() puts your picture into a free place of a
+// copy of the atlas, writes the copy as a NEW file (atlas_mapicons_custom.txtr) and a NEW
+// description (atlas_mapicons_custom.xml: all regions of the game, then yours), and
+// redirect_atlas() makes the game read the description instead of the original. The
+// original files are not touched.
+//
+//   #include "sw/mapicons.hpp"
+//
+//   sw::gfx::Image pic = ...;                         // e.g. 32 x 32 RGBA, size a multiple of 4
+//   std::string error;
+//   sw::mapicons::add_icon("my_lem", pic, error);
+//   sw::mapicons::redirect_atlas(error);              // before the map is built
+//
+// New MARKER TYPES (REPORT 3.105). server.addMapObject takes a marker type 0 to 19; the
+// drawing function of the map (0x6a3a20) selects the slot with a `switch` of 20 cases and
+// draws nothing for a larger number. add_marker_type() extends that switch to up to 16
+// more types (20 to 35): the bound of the comparison and the displacement of the jump
+// table are patched to a bigger copy of the table, and each new case is a small stub that
+// loads the slot of your icon and continues in the common drawing code of the game. The
+// slots are made by the game's own 0x6a2120 from the region name, when the map is drawn.
+//
+//   sw::mapicons::add_icon("my_lem", pic, error);
+//   sw::mapicons::redirect_atlas(error);
+//   int type = sw::mapicons::add_marker_type("my_lem", 0xff000064, 0.6f, error);   // 20
+//   // Lua: server.addMapObject(-1, 1, 0, type, 0, 0, 0, 0, 0, 0, "name", 0, "")
+//
+// Checked (REPORT 3.106 to 3.108): the number goes unchanged from lua_server_addMapObject through
+// the event, the network (32 bit), the client packet handler and the stored record to the switch.
+// The tooltip does not read the type (REPORT 3.109); the map has no legend by type. A client
+// without this patch draws nothing for such a type.
 #pragma once
 
 #include "sw/textures.hpp"

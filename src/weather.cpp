@@ -27,6 +27,7 @@ namespace m = sw::weather::map;
 std::atomic<std::uintptr_t> g_env{0};
 bool g_watching = false;
 
+// The bytes of E that are touched: the wave event block lies below E, the time ticks above.
 constexpr std::uintptr_t kLow = m::kWaveEventBelowE;
 constexpr std::uintptr_t kHigh = 0xe0;
 

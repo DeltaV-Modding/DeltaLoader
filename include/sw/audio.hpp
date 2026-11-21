@@ -1,3 +1,60 @@
+// audio.hpp - the audio engine of the game (OpenAL): the entry points it uses, the sources it
+// plays on, the sound it plays, the listener. Read-only: nothing here changes a sound.
+//
+// What is proven (REPORT 3.117; static, from the file):
+//
+//  * The game imports 32 functions from OpenAL64.dll through the ordinary import table. There is no
+//    alGetProcAddress and no slot table: al_function() reads the import table entry (iat_rva) the
+//    loader filled in. 32/32 are used; the mapping `audio_calls.tsv` lists the calling function of each.
+//  * ONE audio engine object. It sits at owner + 0x2c8 (the owner is the object that 0x1bd750 /
+//    0x8e08d0 / 0x89c5b0 work on; its class is not proven). 0x1abbd0 builds it (device, context,
+//    24 pool sources + 1 + 2 + 4 further sources, 3 effect slots, a low-pass filter), 0x1ac120 updates
+//    it every frame, 0x1abf80 destroys it, 0x1ac300 plays a loaded buffer on a free pool source.
+//  * Pool source slot (24 of them, 0x28 bytes each, from engine + 0x18): ALuint id (+0), base gain
+//    (+4), buffer reference (+8), pointer to the master gain (+0x10), play handle (+0x18), in-use
+//    byte (+0x20). AL buffer object (0x14 bytes): ALuint (+0), sample count (+4), frequency (+8),
+//    bytes (+0xc), created flag (+0x10). Sounds are .ogg or .wav (0x1a9550); the sound library
+//    (0x27e980 registers 496 paths through 0x27e4b0) holds the paths as strings in the program.
+//  * The listener position is written at owner + 0x800..0x808 (= engine + 0x538) by the one function
+//    that calls alListener3f / alListenerfv (0x7425a0); the emitters update compares against it.
+//  * The network message set_audio_mood (s2c 174) is handled at 0x86063c: it stores the field at
+//    message + 0x10 into [client + 0x138a0] + 0xa0. That pointer is the program's GLOBAL music state
+//    (RVA 0xd066c0, made by the singleton getter 0x289090; +0 holds 60, +0x4c the playing track kind,
+//    +0xa0 the mood). The ONLY reader is 0x289280 (called every tick by the game 0x84cc80 and the
+//    menu 0x83e420): mood 0 none, 1 main_menu, 2 mood_normal, 3 mood_mission_mid, 4 mood_mission_high
+//    (the names are the game's own text of server.setAudioMood). It plays track kind 0 main theme
+//    (audio/music/main_theme.xml, space_theme.xml in the other build), 1 mood_low, 2 mood_mid,
+//    3 mood_high through 0x2895e0 -> 0x1ac4f0; mood 4 falls to 3 after 36000 ticks and 3 to 2 after
+//    72000 ticks ("naturally decrease over time"); the game tick raises a mood below 2 to 2.
+//  * The owner of the engine is the platform object, class mm_platform (RTTI of vtable 0xb65068, stored
+//    by 0x89c3d0). The audio engine is a member built by 0x1bbdd0, called from the base constructor
+//    0x1bc440 (mm_platform_base, vtable 0xb87988) at this + 0x2c8. The c_application manager is a
+//    sub-object of the same platform at +0x13d0 (see game_state.hpp).
+//  * Four group gains, all set to 1.0f by 0x1bbdd0: engine +0x10 (pool), +0x3d8 (emitters), +0x420
+//    (streams), +0x478 (the 4 sources from +0x480); every source slot points to the gain of its group.
+//  * The listener position comes from the world camera position: 0x7425a0 takes three doubles (the
+//    position of the attached camera object, else the doubles at scene + 0xa70) and stores the same
+//    triple, as float, at owner + 0x800 AND as double at renderer + 0x13c8.
+//  * Sound library: 0x27e980 (library, platform) calls 0x27e4b0(library, out, platform + 8, name) once
+//    per path and copies the result into one 0x18 byte slot per sound (library + 0x18 * i: name string,
+//    length at +8, capacity at +0xc, buffer reference at +0x10). 0x27e4b0 is a lookup BY NAME: it
+//    searches the cache ring at library + 0x2f70 (entries 0x18: name, buffer reference; capacity
+//    +0x2f78, start +0x2f7c, count +0x2f80), and on a miss loads the file (0x1a9940). The library
+//    lives in the scene objects (game scene + 0x17e8 from 0x5e7b20, menu scene + 0xb6b00 from 0x5f5c40).
+//
+// What is NOT proven (statically unreachable or not yet traced):
+//  * What writes the four group gains after construction (a displacement scan and the settings
+//    volume_master / volume_sounds / volume_music at settings +0x14 / +0x18 / +0x20 found no reader
+//    that reaches them; the event set_audio_volumes goes to the logic thread); what the 4 sources
+//    at engine + 0x480 play (no user found); that the listener is exactly the render camera; the meaning of the effect types 1, 0xc and 3 (they are the numbers passed to
+//    0x1aba70, nothing more); how a sound NAME turns into a play call (0x27e980 registers paths,
+//    callers of 0x1ac300 are ui elements and the environment audio manager - the gain is a float
+//    argument in xmm2 that a hook cannot read). The name -> buffer lookup is proven (0x27e4b0), but a
+//    call into it needs a std::string-like argument; this header only READS the cache.
+//  * Nothing was run: no live check of the layouts exists (the game was not started).
+//
+// Every function fails closed (false / nullptr / empty) when the game does not match or watch()
+// was not called. x64 only.
 #pragma once
 
 #include "sw/generated_audio.hpp"
@@ -9,6 +66,7 @@
 
 namespace sw::audio {
 
+// ---- the OpenAL entry points -----------------------------------------------------------------
 // The entry of the table for this name ("alSourcePlay", "alcOpenDevice"), or nullptr.
 const AlEntry* al_entry(const char* name);
 
@@ -19,6 +77,7 @@ void* al_function(const char* name);
 // How many places of the engine call this function (0 = imported but never used).
 int al_uses(const char* name);
 
+// ---- watching the engine ---------------------------------------------------------------------
 // Hooks al_engine_update (0x1ac120, remembers the engine object) and al_engine_play_sound (0x1ac300).
 // Checks the opcodes of both first. False if the game does not match or a hook fails.
 bool watch();
@@ -49,6 +108,7 @@ void remove_callbacks();
 std::uint64_t plays();
 std::uint64_t updates();
 
+// ---- the sources and the listener ------------------------------------------------------------
 inline constexpr int kPoolSources = 24;
 
 struct SourceInfo {
@@ -79,6 +139,7 @@ struct GroupGains {
 };
 bool group_gains(GroupGains& out);
 
+// ---- the music mood (the global music state, RVA 0xd066c0) --------------------------------------
 enum class Mood : std::int32_t { None = 0, MainMenu = 1, Normal = 2, MissionMid = 3, MissionHigh = 4 };
 // The mood value (state + 0xa0) and the track kind that plays (state + 0x4c; 5 = nothing). False when
 // the state is not initialised (its first dword must be 60) or the value is out of range.
@@ -86,6 +147,7 @@ bool music_mood(Mood& mood, int* playing_kind = nullptr);
 // "none", "main_menu", "mood_normal", "mood_mission_mid", "mood_mission_high", or nullptr.
 const char* mood_name(int value);
 
+// ---- the sound library -----------------------------------------------------------------------
 // The sound paths in the program ("audio/fx/wind_outdoor_medium.ogg"), 528 of them, and a search.
 std::size_t sound_count();
 const SoundPath* sound_at(std::size_t index);
@@ -103,6 +165,7 @@ std::vector<CachedSound> library_cache(const void* library);
 // The AL buffer id loaded for this exact path, or 0.
 std::uint32_t library_buffer(const void* library, const char* path);
 
+// ---- constants of the mapping (REPORT 3.117) -------------------------------------------------
 inline constexpr std::uint32_t kRvaEngineInit = 0x1abbd0;        // (engine)
 inline constexpr std::uint32_t kRvaEngineShutdown = 0x1abf80;
 inline constexpr std::uint32_t kRvaEngineUpdate = 0x1ac120;      // (engine, ...) once per frame

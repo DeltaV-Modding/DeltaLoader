@@ -49,6 +49,7 @@ bool read_ring(std::uintptr_t a, Ring& r) {
     return true;
 }
 
+// Element i of a ring with entries of 'stride' bytes: the address of the entry.
 bool entry(const Ring& r, std::uint32_t i, std::size_t stride, std::uintptr_t& out) {
     if (i >= r.count) return false;
     const std::uint64_t idx = (static_cast<std::uint64_t>(r.head) + i) % r.cap;
@@ -159,11 +160,9 @@ const m::KindRow* row(Kind k) {
 const char* class_of(std::uintptr_t comp) {
     std::uint64_t vt = 0;
     if (!rd(comp, m::kCompVtable, vt)) return nullptr;
-    const std::uintptr_t base = sw::Runtime::get().base();
-    if (static_cast<std::uintptr_t>(vt) < base) return nullptr;
-    const auto rva = static_cast<std::uint64_t>(vt) - base;
+    auto& rt = sw::Runtime::get();
     for (std::size_t i = 0; i < m::kComponentClassCount; ++i)
-        if (m::kComponentClasses[i].vtable_rva == rva) return m::kComponentClasses[i].name;
+        if (rt.address(m::kComponentClasses[i].vtable_rva) == static_cast<std::uintptr_t>(vt)) return m::kComponentClasses[i].name;
     return nullptr;
 }
 
@@ -172,7 +171,7 @@ bool fill_component(std::uintptr_t comp, Kind kind, std::uint32_t key, Component
     if (!kr || !readable(comp, m::kCompMinBytes)) return false;
     std::uint64_t vt = 0;
     if (!rd(comp, m::kCompVtable, vt)) return false;
-    if (static_cast<std::uint64_t>(vt) != static_cast<std::uint64_t>(sw::Runtime::get().base()) + kr->vtable_rva) return false;   // wrong class: skip
+    if (!vt || static_cast<std::uintptr_t>(vt) != sw::Runtime::get().address(kr->vtable_rva)) return false;   // wrong class: skip
     std::uint64_t np = 0;
     std::uint32_t nl = 0;
     std::int32_t x = 0, y = 0, z = 0;

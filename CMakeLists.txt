@@ -15,6 +15,8 @@ add_library(swbridge STATIC
     src/audio.cpp src/game_state.cpp src/input.cpp src/weather.cpp
     src/vehicle.cpp src/flags.cpp src/trees.cpp src/discord.cpp src/image_load.cpp
     src/shader_build.cpp src/clouds.cpp src/postfx.cpp
+    src/panel.cpp src/lights.cpp src/mod_status.cpp src/services.cpp src/mod_store.cpp src/tasks.cpp src/peer.cpp
+    src/ui_kit.cpp src/diagnostics.cpp
 )
 target_include_directories(swbridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_definitions(swbridge PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -45,3 +47,14 @@ sw_add_mod(delta_example src/example_mod.cpp)
 # Ready-made mods with an ini file of their own (see the head of each file)
 sw_add_mod(shader_config src/shader_config_mod.cpp)   # your own #define macros, GLSL 460, shaders rebuilt while the game runs, post-processing effects
 sw_add_mod(cloud_control src/cloud_control_mod.cpp)   # where the clouds appear
+# No-game tests of the SDK services (status, settings, tasks, services, peer messages, UI toolkit, diagnostics).
+enable_testing()
+add_library(sdk_testmod SHARED tests/sdk_testmod.cpp)
+target_link_libraries(sdk_testmod PRIVATE swbridge)
+add_executable(swsdk_test tests/sdk_test.cpp)
+target_link_libraries(swsdk_test PRIVATE swbridge)
+add_dependencies(swsdk_test sdk_testmod)
+foreach(t sdk_testmod swsdk_test)
+    set_property(TARGET ${t} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+endforeach()
+add_test(NAME sdk COMMAND swsdk_test $<TARGET_FILE:sdk_testmod>)

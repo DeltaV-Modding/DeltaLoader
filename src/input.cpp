@@ -173,9 +173,13 @@ void* glfw_window() {
     auto& rt = sw::Runtime::get();
     if (!rt.attached()) return nullptr;
     std::uintptr_t window = 0, plat = 0, back = 0;
-    if (!read_at(rt.base() + kGlfwWindowListHeadRva, window) || !window) return nullptr;
-    if (!read_at(window + kWindowUserPlatform, plat) || !plat) return nullptr;
-    if (!read_at(plat + kPlatformWindow, back) || back != window) return nullptr;
+    if (!read_at(rt.address(kGlfwWindowListHeadRva), window) || !window) return nullptr;
+    // The head of GLFW's window list is the game's window. The back-link platform + 0xd38 == window was a cross-check, but the player log of
+    // 2026-11-08 (raw_mouse: "back-link no") shows it does not hold in every build or moment, and with it every key state read was refused
+    // (the F keys of qol did nothing). The window is taken when its key state bytes are readable; the back-link is no longer required.
+    (void)plat;
+    (void)back;
+    if (!rt.readable(reinterpret_cast<const void*>(window + kWindowKeyState), 0x15d)) return nullptr;
     return reinterpret_cast<void*>(window);
 }
 
@@ -205,10 +209,12 @@ bool glfw_key_state(int glfw_key, std::uint8_t& raw) {
 }
 
 namespace {
+// The table: 135 entries of 0x58 bytes. Valid when every entry carries its own index at +0x10 and the mm_string name at +0
+// (data pointer, length at +8) of the asked entry equals the name of the action.
 bool table_base(std::uintptr_t& table) {
     auto& rt = sw::Runtime::get();
     if (!rt.attached()) return false;
-    table = rt.base() + kActionTableRva;
+    table = rt.address(kActionTableRva);
     for (std::uint32_t i = 0; i < kActionEntryCount; ++i) {
         std::uint32_t id = 0;
         if (!read_at(table + i * kActionEntrySize + 0x10, id) || id != i) return false;

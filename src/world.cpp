@@ -63,6 +63,9 @@ IslandList island_list(std::uintptr_t level) {
     return list;
 }
 
+// The name of a cell: the mm_string at cell + 0xd8. (The cells themselves
+// are not reachable yet: the step of the ring of the area query is not
+// proven, therefore the names of the tiles are not offered.)
 std::string cell_name(std::uintptr_t cell) {
     sw::protos::MmString str{};
     if (!read_at(cell + sw::protos::kOffCellName, str)) return {};

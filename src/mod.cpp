@@ -1,4 +1,8 @@
 #include "sw/mod.hpp"
+#include "sw/mod_status.hpp"
+#include "sw/mod_store.hpp"
+#include "sw/tasks.hpp"
+#include "sw/services.hpp"
 #include "sw/flags.hpp"
 #include "sw/start_tiles.hpp"
 #include "sw/tiles.hpp"
@@ -29,7 +33,7 @@ HMODULE g_module = nullptr;
 const char* g_name = "mod";
 std::atomic<bool> g_mapped{false};
 
-// the mod said SW_MOD_ANY_GAME()
+// The mod said SW_MOD_ANY_GAME(): its DLL exports swmod_any_game.
 bool any_game() {
     return g_module && GetProcAddress(g_module, "swmod_any_game") != nullptr;
 }
@@ -59,6 +63,7 @@ DWORD WINAPI worker(void*) {
             log("  SHA-256: %s, Signatures %zu/%zu", st.hash_ok ? "OK" : "MISMATCH",
                 st.signature_matches, st.signature_total);
             log("  Reason: %s", st.error.c_str());
+            mod_status::set(mod_status::Level::blocked, "not started: the game does not match the mapping");
             return 0;
         }
         log("loaded WITHOUT the mapping: this game build is not %.*s build %.*s, the mod says SW_MOD_ANY_GAME()",
@@ -73,12 +78,16 @@ DWORD WINAPI worker(void*) {
     }
 
     g_running.store(true);
+    if (mod_status::snapshot().level == static_cast<std::int32_t>(mod_status::Level::unknown))
+        mod_status::set(mod_status::Level::ok, g_mapped.load() ? "running" : "running without the mapping (SW_MOD_ANY_GAME)");
     try {
         sw_mod_start();
     } catch (const std::exception& e) {
         log("ERROR in sw_mod_start(): %s", e.what());
+        mod_status::set(mod_status::Level::blocked, "stopped by an error: %s", e.what());
     } catch (...) {
         log("ERROR in sw_mod_start(): unknown exception");
+        mod_status::set(mod_status::Level::blocked, "stopped by an unknown error");
     }
     return 0;
 }
@@ -125,6 +134,10 @@ int dll_main(void* module, unsigned long reason, const char* name) {
         g_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         g_thread = CreateThread(nullptr, 0, &worker, nullptr, 0, nullptr);
     } else if (reason == DLL_PROCESS_DETACH) {
+        // If swmod_shutdown() was called before, everything is already done.
+        // Otherwise (game exit or FreeLibrary without shutdown) remove the
+        // hooks at least - without waiting for threads, that would be a
+        // deadlock under the loader lock.
         if (!g_shut_down.load()) {
             g_shut_down.store(true);
             Hook::remove_all(200);
@@ -133,6 +146,8 @@ int dll_main(void* module, unsigned long reason, const char* name) {
     return TRUE;
 }
 
+// Called by swinject via its own thread in the game - not under the loader
+// lock, therefore waiting is allowed here.
 unsigned long shutdown() {
     if (g_shut_down.exchange(true)) return 0;
     if (g_stop_event) SetEvent(g_stop_event);
@@ -150,10 +165,13 @@ unsigned long shutdown() {
             log("ERROR in sw_mod_stop()");
         }
     }
+    tasks::stop();
+    services::withdraw_all();
+    mod_store::shutdown();
     flags::clear();
     start_tiles::clear();
     tiles::clear();
-    ui::main_menu::clear();
+    ui::main_menu::clear();   // release the callbacks of the menu elements
     const std::size_t hooks = Hook::remove_all(2000);
     if (!Hook::idle()) {
         log("WARNING: a callback is still running - unloading would be unsafe.");

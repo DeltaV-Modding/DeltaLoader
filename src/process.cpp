@@ -262,6 +262,8 @@ std::optional<InjectResult> inject_dll(std::uint32_t pid, const std::wstring& dl
 
     const DWORD wait = WaitForSingleObject(thread.h, 30000);
     if (wait != WAIT_OBJECT_0) {
+        // The remote thread may still read the path. In that case the remote
+        // memory is deliberately not freed (leak instead of crash).
         err = (wait == WAIT_TIMEOUT)
                   ? L"timeout while loading the DLL (30 s)"
                   : L"waiting for the load operation failed: " + win32_error_text(GetLastError());
@@ -311,6 +313,7 @@ std::vector<RemoteModule> list_remote_modules(std::uint32_t pid, std::wstring& e
 
 namespace {
 
+// Starts fn(arg) as a thread in the target process and waits for the end.
 bool run_remote(HANDLE proc, std::uintptr_t fn, std::uintptr_t arg, DWORD timeout_ms,
                 DWORD& exit_code, std::wstring& err) {
     Handle thread;
@@ -422,6 +425,7 @@ std::vector<std::wstring> steam_libraries(const std::wstring& steam) {
     DWORD got = 0;
     while (ReadFile(f, chunk, sizeof(chunk), &got, nullptr) && got > 0) text.append(chunk, got);
     CloseHandle(f);
+    // Lines of the form:   "path"		"D:\\SteamLibrary"
     std::size_t pos = 0;
     while ((pos = text.find("\"path\"", pos)) != std::string::npos) {
         pos += 6;

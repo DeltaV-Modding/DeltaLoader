@@ -133,11 +133,8 @@ const MessageInfo* identify(const void* object) {
     auto& rt = sw::Runtime::get();
     std::uintptr_t vtable = 0;
     if (!object || !rt.attached() || !read_at(reinterpret_cast<std::uintptr_t>(object), vtable)) return nullptr;
-    const auto base = rt.base();
-    if (vtable < base) return nullptr;
-    const std::uint64_t rva = vtable - base;
     for (std::size_t i = 0; i < kMessageCount; ++i)
-        if (kMessages[i].vtable == rva) return &kMessages[i];
+        if (rt.address(static_cast<std::uint32_t>(kMessages[i].vtable)) == vtable) return &kMessages[i];
     return nullptr;
 }
 

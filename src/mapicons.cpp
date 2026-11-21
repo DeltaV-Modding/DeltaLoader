@@ -97,8 +97,8 @@ struct Marker {
     float scale = 0;
 };
 std::vector<Marker> g_markers;
-std::uint8_t* g_block = nullptr;
-void* g_ctx = nullptr;
+std::uint8_t* g_block = nullptr;           // table, stubs and slots, in one executable block near the image
+void* g_ctx = nullptr;                     // the context of 0x6a05e0 (its second argument)
 std::uintptr_t g_built_map = 0;
 int g_built = 0;
 bool g_marker_hooks = false;
@@ -187,6 +187,7 @@ bool patch_switch(std::string& error) {
         std::memcpy(g_block + (20 + static_cast<std::size_t>(i)) * 4, &entry, 4);
     }
     FlushInstructionCache(GetCurrentProcess(), g_block, 4096);
+    // the game: a bigger bound and the new table
     const std::uint8_t bound = static_cast<std::uint8_t>(0x13 + kMaxCustomMarkerTypes);
     const std::int32_t new_disp = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(g_block) - base);
     if (!rt.write_bytes(const_cast<std::uint8_t*>(c + 2), &bound, 1) ||
@@ -296,6 +297,7 @@ bool add_icon(const std::string& name, const gfx::Image& picture, std::string& e
             return false;
         }
 
+    // The atlas of the game, decoded; the custom pictures go into its free places.
     gfx::TextureFile file;
     if (!gfx::read_file(narrow(rom_graphics() + L"\\ui\\map\\atlas_mapicons.txtr"), file, error)) return false;
     if (file.format != gfx::kTxtrFormatBc3 || file.width != kAtlasSize || file.height != kAtlasSize) {
@@ -339,6 +341,7 @@ bool add_icon(const std::string& name, const gfx::Image& picture, std::string& e
     const std::wstring dir = rom_graphics() + L"\\ui\\map\\";
     if (!gfx::write_file(narrow(dir + L"atlas_mapicons_custom.txtr"), made, error)) return false;
 
+    // The description: the regions of the game, then the new ones. b/t count from the top (y down).
     char buf[256];
     std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<atlas name=\"" + std::string(kCustomTexture) +
                       "\" width=\"1024\" height=\"1024\">\n\t<regions>\n";

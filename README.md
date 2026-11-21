@@ -35,6 +35,10 @@ Welcome! This is the source code that lets you build your own mods for the Delta
 | **Post-processing effects** over the finished picture (a small `.glsl` file per effect) | `postfx.hpp` |
 | Where clouds appear | `clouds.hpp` |
 | Textures, meshes, flags, map icons, the user interface | `textures.hpp`, `mesh.hpp`, `flags.hpp`, `mapicons.hpp`, `ui.hpp` |
+| **Mod services:** your mod's health in the menu, settings with defaults and bounds, work on the game or render thread, needing other mods | `mod_status.hpp`, `mod_store.hpp`, `tasks.hpp`, `services.hpp` |
+| Windows of your mod in the game's look (buttons, toggles), a diagnostics report | `ui_kit.hpp`, `panel.hpp`, `diagnostics.hpp` |
+| Messages between the mods of a server and its players (experimental) | `peer.hpp` |
+| The dedicated server: the same mod runs on `server64.exe` | `runtime.hpp` (addresses translated) |
 
 Every header says in its first lines what is proven and what is not. The full API reference is in the
 [documentation](https://deltav-modding.github.io/DeltaLoader/reference/overview/).

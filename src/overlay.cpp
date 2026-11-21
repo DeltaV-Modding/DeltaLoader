@@ -63,7 +63,7 @@ bool ignored_name(const std::string& n) {
     return (l.size() > 12 && l.substr(l.size() - 12) == ".placeholder") || l == "desktop.ini" || l == "thumbs.db" || l == ".ds_store" || l.rfind(".git", 0) == 0 || (l.size() > 8 && l.substr(l.size() - 8) == ".swov.tmp");
 }
 
-// The real spelling of a relative path below base (the folders and files that exist keep their case, the rest is taken from rel).
+// The real spelling of a relative path below base (the folders and files that exist keep their case; the rest is taken from rel).
 std::string actual_rel(const fs::path& base, const std::vector<std::string>& parts) {
     fs::path cur = base;
     std::string out;
@@ -95,10 +95,10 @@ fs::path join_rel(const fs::path& base, const std::string& rel) {
 
 bool file_sha(const fs::path& p, std::string& out, std::string& err) { return sha256_file(p.wstring(), out, err); }
 
-// the journal
+// the journal ------------------------------------------------------------------------------------
 struct Journal {
     std::vector<Entry> entries;
-    std::vector<std::string> dirs;
+    std::vector<std::string> dirs;        // folders below rom that the overlay created, in creation order
     std::string started;
 };
 
@@ -258,7 +258,7 @@ Report restore(const fs::path& game_dir, bool allow_running) {
     const fs::path rom = rom_dir(game_dir);
     std::error_code ec;
     bool unresolved = false;
-    std::set<std::string> done;
+    std::set<std::string> done;   // entries are idempotent, but a listed file twice (should not happen) is handled once
     for (auto it = j.entries.rbegin(); it != j.entries.rend(); ++it) {
         const Entry& e = *it;
         if (!done.insert(lower(e.rel)).second) continue;
@@ -280,9 +280,10 @@ Report restore(const fs::path& game_dir, bool allow_running) {
             }
             continue;
         }
+        // replaced
         const bool has_backup = fs::exists(backup, ec);
         if (!has_backup) {
-            if (has_target && sha == e.original_sha) continue;
+            if (has_target && sha == e.original_sha) continue;                         // the original is in place already
             r.warnings.push_back("ORIGINAL LOST: " + e.rel + " - the backup is missing; verify the game files in Steam");
             ++r.kept;
             continue;
@@ -292,12 +293,14 @@ Report restore(const fs::path& game_dir, bool allow_running) {
             if (!move_file(backup, target, merr)) { r.warnings.push_back(merr); unresolved = true; continue; }
             ++r.restored;
         } else {
+            // somebody else wrote the file (a game update): keep the new one, keep the original aside
             std::string merr;
             move_file(backup, conflict_path(game_dir, e.rel), merr);
             r.warnings.push_back("left alone: " + e.rel + " was changed while the overlay was active (game update?); the original is in .swoverlay\\conflicts");
             ++r.kept;
         }
     }
+    // folders that the overlay made, deepest first
     for (auto d = j.dirs.rbegin(); d != j.dirs.rend(); ++d) {
         const fs::path p = join_rel(rom, *d);
         if (fs::is_directory(p, ec) && fs::is_empty(p, ec)) fs::remove(p, ec);
@@ -362,6 +365,12 @@ Report apply(const Options& options) {
                 if (!ok) { r.warnings.push_back(m.name + ": unusable path " + to_utf8(it->path()) + " - skipped"); continue; }
                 const std::string rel = actual_rel(rom, parts);
                 const std::string key = lower(rel);
+                if (!options.subtrees.empty()) {
+                    bool inside = false;
+                    for (const auto& s : options.subtrees)
+                        if (key.size() > s.size() && key.compare(0, s.size(), s) == 0 && key[s.size()] == '/') { inside = true; break; }
+                    if (!inside) continue;   // this file reaches the game through the virtual file system instead
+                }
                 if (plan.count(key)) r.warnings.push_back(rel + ": " + m.name + " overrides " + plan[key].mod);
                 else order.push_back(key);
                 plan[key] = Planned{rel, m.name, it->path()};

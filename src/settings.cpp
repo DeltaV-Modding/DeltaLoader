@@ -97,6 +97,8 @@ bool set_number(std::string_view name, double value) {
 
 #else  // !_WIN64
 
+// The state of the server is only mapped for the 64 bit build (the
+// addresses belong to stormworks64.exe). The names are still known.
 namespace sw::settings {
 
 std::vector<std::string> names() {

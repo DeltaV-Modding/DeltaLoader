@@ -1,4 +1,11 @@
-// This was generated.
+// The events of the game - generated mapping header
+//
+// Generated automatically from callbacks.yaml (1.15.25, build 26275574, x86_64).
+// Contains exclusively our own static observations: names, addresses,
+// sizes. No game code, no assets, no binary data.
+//
+// DO NOT EDIT BY HAND. Generator: work/gen_events.js
+//
 #pragma once
 #include <array>
 #include <cstddef>
