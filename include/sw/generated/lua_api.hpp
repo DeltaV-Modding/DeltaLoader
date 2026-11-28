@@ -1,7 +1,7 @@
 // The semantics of the Lua API - generated mapping header
 //
 // Generated automatically from the handlers of stormworks64.exe
-// (1.15.25, build 26275574, x86_64). Contains exclusively our own
+// (1.15.27, build 26998475, x86_64). Contains exclusively our own
 // static observations: names, argument counts, type tags.
 //
 // DO NOT EDIT BY HAND. Generator: work/gen_lua_args.js

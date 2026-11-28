@@ -1,6 +1,6 @@
 // The events of the game - generated mapping header
 //
-// Generated automatically from callbacks.yaml (1.15.25, build 26275574, x86_64).
+// Generated automatically from callbacks.yaml (1.15.27, build 26998475, x86_64).
 // Contains exclusively our own static observations: names, addresses,
 // sizes. No game code, no assets, no binary data.
 //

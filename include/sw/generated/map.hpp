@@ -1,6 +1,6 @@
 // Stormworks Engine-API - native bridge, generated mapping header
 //
-// Generated automatically from stormworks64.yaml (1.15.27, build 26715145, x86_64).
+// Generated automatically from stormworks64.yaml (1.15.27, build 26998475, x86_64).
 // Contains exclusively our own static observations: names, addresses,
 // sizes, byte signatures. No game code, no assets, no binary data.
 //
@@ -16,10 +16,10 @@ namespace sw::map {
 
 inline constexpr std::string_view kGame = "Stormworks: Build and Rescue";
 inline constexpr std::string_view kVersion = "1.15.27";
-inline constexpr std::string_view kBuildId = "26715145";
+inline constexpr std::string_view kBuildId = "26998475";
 inline constexpr std::string_view kBinary = "stormworks64.exe";
 inline constexpr std::string_view kArch = "x86_64";
-inline constexpr std::string_view kSha256 = "22e792753489dd5954aa654d791af497c44f10fe4cb3715783ea58275f33ed2e";
+inline constexpr std::string_view kSha256 = "d854d69835917fc538e1a47216679729d26550ac96f94fead69109d8480c86e0";
 inline constexpr std::uint64_t kImageBase = 0x140000000ull;
 inline constexpr bool kIsX64 = true;
 // On x86 the function sizes are heuristic (no .pdata section);
