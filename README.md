@@ -31,7 +31,7 @@ Welcome! This is the source code that lets you build your own mods for the Delta
 | World, islands, tiles, your own start card | `world/world.hpp`, `world/tiles.hpp`, `world/start_tiles.hpp` |
 | Vehicles, physics, weather, audio | `world/vehicle.hpp`, `world/physics.hpp`, `world/weather.hpp`, `world/audio.hpp` |
 | Input, network | `ui/input.hpp`, `net/network.hpp` |
-| Graphics: the render pipeline, finding shader programs, copying their uniforms, your own uniforms and textures | `render/render.hpp`, `render/shader.hpp` |
+| Graphics: the render pipeline, finding shader programs, copying their uniforms, building and drawing your own full-screen pass, your own uniforms and textures | `render/render.hpp`, `render/shader.hpp` |
 | Shader `#define` settings, GLSL 460, rebuilding shaders while the game runs | `render/shader_build.hpp` |
 | **Post-processing effects** over the finished picture (a small `.glsl` file per effect) | `render/postfx.hpp` |
 | Where clouds appear | `world/clouds.hpp` |

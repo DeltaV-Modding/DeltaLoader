@@ -137,6 +137,53 @@
 <span class="tk-c">// Names that one of the two lacks are left out. Returns how many were copied.</span>
 <span class="tk-kw">int</span> <span class="tk-f">copy_uniforms</span>(<span class="tk-kw">unsigned</span> from, <span class="tk-kw">unsigned</span> to, <span class="tk-kw">const</span> <span class="tk-kw">std</span>::vector&lt;<span class="tk-kw">std</span>::<span class="tk-kw">string</span>&gt;&amp; names, GlResolver resolver = <span class="tk-kw">nullptr</span>);
 
+<span class="tk-c">// The names of the active value uniforms of a program (float, vec2..4, int, bool, mat3, mat4; an array as &quot;a[0]&quot;, &quot;a[1]&quot;, ...).</span>
+<span class="tk-c">// Samplers are left out, and every name that starts with one of `skip_prefixes`.</span>
+<span class="tk-kw">std</span>::vector&lt;<span class="tk-kw">std</span>::<span class="tk-kw">string</span>&gt; <span class="tk-f">active_uniforms</span>(<span class="tk-kw">unsigned</span> program, <span class="tk-kw">const</span> <span class="tk-kw">std</span>::vector&lt;<span class="tk-kw">std</span>::<span class="tk-kw">string</span>&gt;&amp; skip_prefixes = {<span class="tk-s">&quot;gl_&quot;</span>},
+                                         GlResolver resolver = <span class="tk-kw">nullptr</span>);
+
+<span class="tk-c">// ---- drawing your own shaders (REPORT 3.313, SDK issue #33) ------------------------------------------------------------------------</span>
+<span class="tk-c">// What postfx draws with, for any pass of a mod: build a program, keep the game's GL state, draw one triangle over the target.</span>
+<span class="tk-c">// Render thread with a GL 3.3 context current (a frame callback, a hook on a render pass).</span>
+<span class="tk-c">//</span>
+<span class="tk-c">//     sw::render::GlState keep(1);                                   // saves the state, sets the plain state of a pass</span>
+<span class="tk-c">//     static unsigned p = sw::render::build_program(sw::render::fullscreen_vertex_glsl(), my_fragment, &amp;error);</span>
+<span class="tk-c">//     glUseProgram(p); ... uniforms ...</span>
+<span class="tk-c">//     sw::render::draw_fullscreen();                                 // the state comes back when `keep` goes out of scope</span>
+
+<span class="tk-c">// The full-screen vertex shader of the SDK (#version 330): one triangle that covers the target, `out vec2 v_uv` from 0 to 1.</span>
+<span class="tk-kw">const</span> <span class="tk-kw">char</span>* <span class="tk-f">fullscreen_vertex_glsl</span>();
+
+<span class="tk-c">// Compiles both stages and links them. 0 on failure, with the driver's message in *error (&quot;vertex: ...&quot;, &quot;fragment: ...&quot;,</span>
+<span class="tk-c">// &quot;link: ...&quot;). Delete the program with delete_program() in the same context.</span>
+<span class="tk-kw">unsigned</span> <span class="tk-f">build_program</span>(<span class="tk-kw">const</span> <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; vertex_glsl, <span class="tk-kw">const</span> <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; fragment_glsl, <span class="tk-kw">std</span>::<span class="tk-kw">string</span>* error = <span class="tk-kw">nullptr</span>,
+                       GlResolver resolver = <span class="tk-kw">nullptr</span>);
+<span class="tk-kw">void</span> <span class="tk-f">delete_program</span>(<span class="tk-kw">unsigned</span> program, GlResolver resolver = <span class="tk-kw">nullptr</span>);
+
+<span class="tk-c">// Saves the GL state a full-screen pass changes and puts it back in the destructor: the program, the vertex array, the textures and</span>
+<span class="tk-c">// samplers of units 0 .. texture_units - 1 and the active unit, the read and draw framebuffer, the read buffer, the viewport, the pixel</span>
+<span class="tk-c">// unpack buffer, the colour mask, blend / depth test / cull / scissor / stencil / sRGB. The constructor then sets the plain state of a</span>
+<span class="tk-c">// pass: those tests off, colour mask on, no unpack buffer. ok() is false when the GL 3 functions are missing (nothing was changed).</span>
+<span class="tk-kw">class</span> GlState {
+<span class="tk-kw">public</span>:
+    <span class="tk-kw">explicit</span> <span class="tk-f">GlState</span>(<span class="tk-kw">int</span> texture_units = <span class="tk-n">1</span>, GlResolver resolver = <span class="tk-kw">nullptr</span>);
+    ~<span class="tk-f">GlState</span>();
+    <span class="tk-f">GlState</span>(<span class="tk-kw">const</span> GlState&amp;) = <span class="tk-kw">delete</span>;
+    GlState&amp; <span class="tk-kw">operator</span>=(<span class="tk-kw">const</span> GlState&amp;) = <span class="tk-kw">delete</span>;
+    <span class="tk-kw">bool</span> <span class="tk-f">ok</span>() <span class="tk-kw">const</span> { <span class="tk-kw">return</span> ok_; }
+
+<span class="tk-kw">private</span>:
+    <span class="tk-kw">int</span> units_ = <span class="tk-n">0</span>;
+    <span class="tk-kw">bool</span> ok_ = <span class="tk-kw">false</span>;
+    GlResolver resolver_ = <span class="tk-kw">nullptr</span>;
+    <span class="tk-kw">int</span> ints_[<span class="tk-n">64</span>] = {};               <span class="tk-c">// the saved values (render.cpp knows the layout)</span>
+    <span class="tk-kw">unsigned</span> <span class="tk-kw">char</span> flags_[<span class="tk-n">16</span>] = {};
+};
+
+<span class="tk-c">// Draws the full-screen triangle (3 vertices, no buffers) with the program in use, into the bound draw framebuffer. The vertex array</span>
+<span class="tk-c">// it needs is made once per context. False without the GL 3 functions or without a context.</span>
+<span class="tk-kw">bool</span> <span class="tk-f">draw_fullscreen</span>(GlResolver resolver = <span class="tk-kw">nullptr</span>);
+
 <span class="tk-c">// The viewport of the current framebuffer (glGetIntegerv(GL_VIEWPORT)). Only valid inside a</span>
 <span class="tk-c">// frame callback (GL context current on this thread).</span>
 <span class="tk-kw">bool</span> <span class="tk-f">viewport</span>(<span class="tk-kw">int</span>&amp; x, <span class="tk-kw">int</span>&amp; y, <span class="tk-kw">int</span>&amp; width, <span class="tk-kw">int</span>&amp; height);

@@ -122,6 +122,53 @@ unsigned light_program(GlResolver resolver = nullptr);
 // Names that one of the two lacks are left out. Returns how many were copied.
 int copy_uniforms(unsigned from, unsigned to, const std::vector<std::string>& names, GlResolver resolver = nullptr);
 
+// The names of the active value uniforms of a program (float, vec2..4, int, bool, mat3, mat4; an array as "a[0]", "a[1]", ...).
+// Samplers are left out, and every name that starts with one of `skip_prefixes`.
+std::vector<std::string> active_uniforms(unsigned program, const std::vector<std::string>& skip_prefixes = {"gl_"},
+                                         GlResolver resolver = nullptr);
+
+// ---- drawing your own shaders (REPORT 3.313, SDK issue #33) ------------------------------------------------------------------------
+// What postfx draws with, for any pass of a mod: build a program, keep the game's GL state, draw one triangle over the target.
+// Render thread with a GL 3.3 context current (a frame callback, a hook on a render pass).
+//
+//     sw::render::GlState keep(1);                                   // saves the state, sets the plain state of a pass
+//     static unsigned p = sw::render::build_program(sw::render::fullscreen_vertex_glsl(), my_fragment, &error);
+//     glUseProgram(p); ... uniforms ...
+//     sw::render::draw_fullscreen();                                 // the state comes back when `keep` goes out of scope
+
+// The full-screen vertex shader of the SDK (#version 330): one triangle that covers the target, `out vec2 v_uv` from 0 to 1.
+const char* fullscreen_vertex_glsl();
+
+// Compiles both stages and links them. 0 on failure, with the driver's message in *error ("vertex: ...", "fragment: ...",
+// "link: ..."). Delete the program with delete_program() in the same context.
+unsigned build_program(const std::string& vertex_glsl, const std::string& fragment_glsl, std::string* error = nullptr,
+                       GlResolver resolver = nullptr);
+void delete_program(unsigned program, GlResolver resolver = nullptr);
+
+// Saves the GL state a full-screen pass changes and puts it back in the destructor: the program, the vertex array, the textures and
+// samplers of units 0 .. texture_units - 1 and the active unit, the read and draw framebuffer, the read buffer, the viewport, the pixel
+// unpack buffer, the colour mask, blend / depth test / cull / scissor / stencil / sRGB. The constructor then sets the plain state of a
+// pass: those tests off, colour mask on, no unpack buffer. ok() is false when the GL 3 functions are missing (nothing was changed).
+class GlState {
+public:
+    explicit GlState(int texture_units = 1, GlResolver resolver = nullptr);
+    ~GlState();
+    GlState(const GlState&) = delete;
+    GlState& operator=(const GlState&) = delete;
+    bool ok() const { return ok_; }
+
+private:
+    int units_ = 0;
+    bool ok_ = false;
+    GlResolver resolver_ = nullptr;
+    int ints_[64] = {};               // the saved values (render.cpp knows the layout)
+    unsigned char flags_[16] = {};
+};
+
+// Draws the full-screen triangle (3 vertices, no buffers) with the program in use, into the bound draw framebuffer. The vertex array
+// it needs is made once per context. False without the GL 3 functions or without a context.
+bool draw_fullscreen(GlResolver resolver = nullptr);
+
 // The viewport of the current framebuffer (glGetIntegerv(GL_VIEWPORT)). Only valid inside a
 // frame callback (GL context current on this thread).
 bool viewport(int& x, int& y, int& width, int& height);

@@ -4,12 +4,15 @@
 #include "sw/core/runtime.hpp"
 
 #include <windows.h>
+#include <GL/gl.h>
 
 #include <atomic>
 #include <cstring>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#pragma comment(lib, "opengl32.lib")
 
 namespace sw::render {
 
@@ -781,6 +784,25 @@ struct ProgramGl {
     void(__stdcall* Uniform4fv)(int, int, const float*) = nullptr;
     void(__stdcall* UniformMatrix3fv)(int, int, unsigned char, const float*) = nullptr;
     void(__stdcall* UniformMatrix4fv)(int, int, unsigned char, const float*) = nullptr;
+    // building and drawing (REPORT 3.313)
+    unsigned(__stdcall* CreateShader)(unsigned) = nullptr;
+    void(__stdcall* ShaderSource)(unsigned, int, const char* const*, const int*) = nullptr;
+    void(__stdcall* CompileShader)(unsigned) = nullptr;
+    void(__stdcall* GetShaderiv)(unsigned, unsigned, int*) = nullptr;
+    void(__stdcall* GetShaderInfoLog)(unsigned, int, int*, char*) = nullptr;
+    unsigned(__stdcall* CreateProgram)() = nullptr;
+    void(__stdcall* AttachShader)(unsigned, unsigned) = nullptr;
+    void(__stdcall* LinkProgram)(unsigned) = nullptr;
+    void(__stdcall* GetProgramInfoLog)(unsigned, int, int*, char*) = nullptr;
+    void(__stdcall* DeleteShader)(unsigned) = nullptr;
+    void(__stdcall* DeleteProgram)(unsigned) = nullptr;
+    void(__stdcall* UseProgram)(unsigned) = nullptr;
+    void(__stdcall* GenVertexArrays)(int, unsigned*) = nullptr;
+    void(__stdcall* BindVertexArray)(unsigned) = nullptr;
+    void(__stdcall* ActiveTexture)(unsigned) = nullptr;
+    void(__stdcall* BindSampler)(unsigned, unsigned) = nullptr;
+    void(__stdcall* BindFramebuffer)(unsigned, unsigned) = nullptr;
+    void(__stdcall* BindBuffer)(unsigned, unsigned) = nullptr;
 };
 
 template <typename T>
@@ -803,7 +825,16 @@ const ProgramGl* program_gl(GlResolver resolver) {
              load_one(resolver, table.Uniform1i, "glUniform1i") && load_one(resolver, table.Uniform1fv, "glUniform1fv") &&
              load_one(resolver, table.Uniform2fv, "glUniform2fv") && load_one(resolver, table.Uniform3fv, "glUniform3fv") &&
              load_one(resolver, table.Uniform4fv, "glUniform4fv") && load_one(resolver, table.UniformMatrix3fv, "glUniformMatrix3fv") &&
-             load_one(resolver, table.UniformMatrix4fv, "glUniformMatrix4fv");
+             load_one(resolver, table.UniformMatrix4fv, "glUniformMatrix4fv") && load_one(resolver, table.CreateShader, "glCreateShader") &&
+             load_one(resolver, table.ShaderSource, "glShaderSource") && load_one(resolver, table.CompileShader, "glCompileShader") &&
+             load_one(resolver, table.GetShaderiv, "glGetShaderiv") && load_one(resolver, table.GetShaderInfoLog, "glGetShaderInfoLog") &&
+             load_one(resolver, table.CreateProgram, "glCreateProgram") && load_one(resolver, table.AttachShader, "glAttachShader") &&
+             load_one(resolver, table.LinkProgram, "glLinkProgram") && load_one(resolver, table.GetProgramInfoLog, "glGetProgramInfoLog") &&
+             load_one(resolver, table.DeleteShader, "glDeleteShader") && load_one(resolver, table.DeleteProgram, "glDeleteProgram") &&
+             load_one(resolver, table.UseProgram, "glUseProgram") && load_one(resolver, table.GenVertexArrays, "glGenVertexArrays") &&
+             load_one(resolver, table.BindVertexArray, "glBindVertexArray") && load_one(resolver, table.ActiveTexture, "glActiveTexture") &&
+             load_one(resolver, table.BindSampler, "glBindSampler") && load_one(resolver, table.BindFramebuffer, "glBindFramebuffer") &&
+             load_one(resolver, table.BindBuffer, "glBindBuffer");
     }
     return ok ? &table : nullptr;
 }
@@ -882,6 +913,204 @@ int copy_uniforms(unsigned from, unsigned to, const std::vector<std::string>& na
         ++copied;
     }
     return copied;
+}
+
+std::vector<std::string> active_uniforms(unsigned program, const std::vector<std::string>& skip_prefixes, GlResolver resolver) {
+    std::vector<std::string> out;
+    const ProgramGl* g = program_gl(resolver);
+    if (!g || !program) return out;
+    int count = 0;
+    g->GetProgramiv(program, kGlActiveUniforms, &count);
+    for (int i = 0; i < count; ++i) {
+        char name[256] = {};
+        int size = 0;
+        unsigned type = 0;
+        g->GetActiveUniform(program, static_cast<unsigned>(i), sizeof(name) - 1, nullptr, &size, &type, name);
+        const std::string n = name;
+        bool skip = false;
+        for (const std::string& pre : skip_prefixes) skip = skip || n.rfind(pre, 0) == 0;
+        if (skip) continue;
+        if (!(type == kGlFloat || type == kGlVec2 || type == kGlVec3 || type == kGlVec4 || type == kGlInt || type == kGlBool ||
+              type == kGlMat3 || type == kGlMat4))
+            continue;   // samplers and the rest
+        const std::size_t br = n.find('[');
+        if (br == std::string::npos) {
+            out.push_back(n);
+            continue;
+        }
+        for (int k = 0; k < size; ++k) out.push_back(n.substr(0, br) + "[" + std::to_string(k) + "]");
+    }
+    return out;
+}
+
+// ---- drawing your own shaders (REPORT 3.313) ---------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr unsigned kGlFragmentShader = 0x8B30, kGlVertexShader = 0x8B31, kGlCompileStatus = 0x8B81, kGlLinkStatus = 0x8B82,
+                   kGlInfoLogLength = 0x8B84, kGlTexture0 = 0x84C0, kGlReadFramebuffer = 0x8CA8, kGlDrawFramebuffer = 0x8CA9,
+                   kGlCurrentProgram = 0x8B8D, kGlVertexArrayBinding = 0x85B5, kGlActiveTexture = 0x84E0,
+                   kGlDrawFramebufferBinding = 0x8CA6, kGlReadFramebufferBinding = 0x8CAA, kGlSamplerBinding = 0x8919,
+                   kGlFramebufferSrgb = 0x8DB9, kGlPixelUnpackBuffer = 0x88EC, kGlPixelUnpackBufferBinding = 0x88EF;
+constexpr int kMaxUnits = 16;
+
+const char kFullscreenVertex[] = R"(#version 330
+out vec2 v_uv;
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    v_uv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+
+std::string info_log(const ProgramGl& g, unsigned object, bool program) {
+    int n = 0;
+    if (program) g.GetProgramiv(object, kGlInfoLogLength, &n);
+    else g.GetShaderiv(object, kGlInfoLogLength, &n);
+    if (n <= 1) return "(no message)";
+    std::string s(static_cast<std::size_t>(n), '\0');
+    if (program) g.GetProgramInfoLog(object, n, nullptr, s.data());
+    else g.GetShaderInfoLog(object, n, nullptr, s.data());
+    while (!s.empty() && (s.back() == '\0' || s.back() == '\n' || s.back() == '\r')) s.pop_back();
+    return s;
+}
+
+unsigned compile_stage(const ProgramGl& g, unsigned kind, const std::string& source, std::string& error) {
+    const unsigned sh = g.CreateShader(kind);
+    const char* text = source.c_str();
+    g.ShaderSource(sh, 1, &text, nullptr);
+    g.CompileShader(sh);
+    int ok = 0;
+    g.GetShaderiv(sh, kGlCompileStatus, &ok);
+    if (ok) return sh;
+    error = info_log(g, sh, false);
+    g.DeleteShader(sh);
+    return 0;
+}
+
+void set_enabled(unsigned cap, unsigned char on) {
+    if (on) glEnable(cap);
+    else glDisable(cap);
+}
+
+}  // namespace
+
+const char* fullscreen_vertex_glsl() { return kFullscreenVertex; }
+
+unsigned build_program(const std::string& vertex_glsl, const std::string& fragment_glsl, std::string* error, GlResolver resolver) {
+    const ProgramGl* g = program_gl(resolver);
+    std::string why;
+    unsigned program = 0;
+    if (!g || !wglGetCurrentContext()) {
+        why = "no GL 3.3 context on this thread";
+    } else if (const unsigned vs = compile_stage(*g, kGlVertexShader, vertex_glsl, why); !vs) {
+        why = "vertex: " + why;
+    } else if (const unsigned fs = compile_stage(*g, kGlFragmentShader, fragment_glsl, why); !fs) {
+        g->DeleteShader(vs);
+        why = "fragment: " + why;
+    } else {
+        program = g->CreateProgram();
+        g->AttachShader(program, vs);
+        g->AttachShader(program, fs);
+        g->LinkProgram(program);
+        g->DeleteShader(vs);   // the program keeps them while it lives
+        g->DeleteShader(fs);
+        int ok = 0;
+        g->GetProgramiv(program, kGlLinkStatus, &ok);
+        if (!ok) {
+            why = "link: " + info_log(*g, program, true);
+            g->DeleteProgram(program);
+            program = 0;
+        }
+    }
+    if (error) *error = program ? std::string() : why;
+    return program;
+}
+
+void delete_program(unsigned program, GlResolver resolver) {
+    if (const ProgramGl* g = program_gl(resolver); g && program && wglGetCurrentContext()) g->DeleteProgram(program);
+}
+
+// ints_: 0 program, 1 vao, 2 active unit, 3 read fb, 4 draw fb, 5 read buffer, 6..9 viewport, 10 unpack buffer,
+//        16 .. 16 + units textures, 32 .. 32 + units samplers. flags_: 0 blend, 1 depth, 2 cull, 3 scissor, 4 stencil, 5 sRGB, 6..9 mask.
+GlState::GlState(int texture_units, GlResolver resolver) : resolver_(resolver) {
+    const ProgramGl* g = program_gl(resolver);
+    if (!g || !wglGetCurrentContext()) return;
+    units_ = texture_units < 0 ? 0 : (texture_units > kMaxUnits ? kMaxUnits : texture_units);
+    glGetIntegerv(kGlCurrentProgram, &ints_[0]);
+    glGetIntegerv(kGlVertexArrayBinding, &ints_[1]);
+    glGetIntegerv(kGlActiveTexture, &ints_[2]);
+    for (int u = 0; u < units_; ++u) {
+        g->ActiveTexture(kGlTexture0 + static_cast<unsigned>(u));
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &ints_[16 + u]);
+        glGetIntegerv(kGlSamplerBinding, &ints_[32 + u]);
+    }
+    glGetIntegerv(kGlReadFramebufferBinding, &ints_[3]);
+    glGetIntegerv(kGlDrawFramebufferBinding, &ints_[4]);
+    glGetIntegerv(GL_READ_BUFFER, &ints_[5]);
+    glGetIntegerv(GL_VIEWPORT, &ints_[6]);
+    glGetIntegerv(kGlPixelUnpackBufferBinding, &ints_[10]);
+    glGetBooleanv(GL_COLOR_WRITEMASK, &flags_[6]);
+    flags_[0] = glIsEnabled(GL_BLEND);
+    flags_[1] = glIsEnabled(GL_DEPTH_TEST);
+    flags_[2] = glIsEnabled(GL_CULL_FACE);
+    flags_[3] = glIsEnabled(GL_SCISSOR_TEST);
+    flags_[4] = glIsEnabled(GL_STENCIL_TEST);
+    flags_[5] = glIsEnabled(kGlFramebufferSrgb);
+    // the plain state of a pass
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(kGlFramebufferSrgb);   // copy and draw without colour conversion
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    g->BindBuffer(kGlPixelUnpackBuffer, 0);
+    g->ActiveTexture(kGlTexture0);
+    ok_ = true;
+}
+
+GlState::~GlState() {
+    if (!ok_) return;
+    const ProgramGl* g = program_gl(resolver_);
+    if (!g) return;
+    g->UseProgram(static_cast<unsigned>(ints_[0]));
+    g->BindVertexArray(static_cast<unsigned>(ints_[1]));
+    for (int u = 0; u < units_; ++u) {
+        g->ActiveTexture(kGlTexture0 + static_cast<unsigned>(u));
+        glBindTexture(GL_TEXTURE_2D, static_cast<unsigned>(ints_[16 + u]));
+        g->BindSampler(static_cast<unsigned>(u), static_cast<unsigned>(ints_[32 + u]));
+    }
+    g->ActiveTexture(static_cast<unsigned>(ints_[2]));
+    g->BindFramebuffer(kGlReadFramebuffer, static_cast<unsigned>(ints_[3]));
+    g->BindFramebuffer(kGlDrawFramebuffer, static_cast<unsigned>(ints_[4]));
+    glReadBuffer(static_cast<unsigned>(ints_[5]));
+    g->BindBuffer(kGlPixelUnpackBuffer, static_cast<unsigned>(ints_[10]));
+    glViewport(ints_[6], ints_[7], ints_[8], ints_[9]);
+    glColorMask(flags_[6], flags_[7], flags_[8], flags_[9]);
+    set_enabled(GL_BLEND, flags_[0]);
+    set_enabled(GL_DEPTH_TEST, flags_[1]);
+    set_enabled(GL_CULL_FACE, flags_[2]);
+    set_enabled(GL_SCISSOR_TEST, flags_[3]);
+    set_enabled(GL_STENCIL_TEST, flags_[4]);
+    set_enabled(kGlFramebufferSrgb, flags_[5]);
+}
+
+bool draw_fullscreen(GlResolver resolver) {
+    const ProgramGl* g = program_gl(resolver);
+    const HGLRC context = wglGetCurrentContext();
+    if (!g || !context) return false;
+    static HGLRC made_for = nullptr;   // render thread; a new context (the window made again) gets a new vertex array
+    static unsigned vao = 0;
+    if (made_for != context || !vao) {
+        vao = 0;
+        g->GenVertexArrays(1, &vao);
+        made_for = context;
+    }
+    if (!vao) return false;
+    g->BindVertexArray(vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    return true;
 }
 
 }  // namespace sw::render

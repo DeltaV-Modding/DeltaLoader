@@ -3,8 +3,9 @@
 // Two sides: the effect list (any thread, under g_mutex) and the GL side (render thread only). The screen stage runs at the frame
 // end: framebuffer 0 is copied into an RGBA8 texture and each effect draws a full-screen triangle back into framebuffer 0. The hdr
 // stage runs at the entry of the tonemap pass of the main view: each effect reads the HDR target the tonemap is about to read
-// (and the G-buffer) and draws into a temporary RGBA16F texture, which is then blitted back into that target. Every GL state that
-// is changed is saved first and put back.
+// (and the G-buffer) and draws into a temporary RGBA16F texture, which is then blitted back into that target. Building a program,
+// keeping the game's GL state and drawing the full-screen triangle are sw::render functions (REPORT 3.313); this file holds the
+// effect list, the GLSL around an effect and the two stages.
 
 #include "sw/render/postfx.hpp"
 
@@ -161,15 +162,6 @@ int order_of(const std::wstring& file_name) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- GLSL
-
-const char kVertex[] = R"(#version 330
-out vec2 v_uv;
-void main() {
-    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    v_uv = p;
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-)";
 
 const char kPrelude[] = R"(
 in vec2 v_uv;
@@ -333,38 +325,14 @@ constexpr GLenum kFloat = 0x1406, kVec2 = 0x8B50, kVec3 = 0x8B51, kVec4 = 0x8B52
 constexpr int kUnits = 6;   // 0 scene, 1 depth, 2 gdepth, 3 normal, 4 albedo, 5 velocity
 
 struct Gl {
-    GLuint(APIENTRY* CreateShader)(GLenum);
-    void(APIENTRY* ShaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*);
-    void(APIENTRY* CompileShader)(GLuint);
-    void(APIENTRY* GetShaderiv)(GLuint, GLenum, GLint*);
-    void(APIENTRY* GetShaderInfoLog)(GLuint, GLsizei, GLsizei*, GLchar*);
-    GLuint(APIENTRY* CreateProgram)();
-    void(APIENTRY* AttachShader)(GLuint, GLuint);
-    void(APIENTRY* LinkProgram)(GLuint);
-    void(APIENTRY* GetProgramiv)(GLuint, GLenum, GLint*);
-    void(APIENTRY* GetProgramInfoLog)(GLuint, GLsizei, GLsizei*, GLchar*);
-    void(APIENTRY* DeleteShader)(GLuint);
     void(APIENTRY* DeleteProgram)(GLuint);
-    GLboolean(APIENTRY* IsProgram)(GLuint);
     void(APIENTRY* UseProgram)(GLuint);
     GLint(APIENTRY* GetUniformLocation)(GLuint, const GLchar*);
-    void(APIENTRY* GetActiveUniform)(GLuint, GLuint, GLsizei, GLsizei*, GLint*, GLenum*, GLchar*);
-    void(APIENTRY* GetUniformfv)(GLuint, GLint, GLfloat*);
-    void(APIENTRY* GetUniformiv)(GLuint, GLint, GLint*);
     void(APIENTRY* Uniform1i)(GLint, GLint);
     void(APIENTRY* Uniform1f)(GLint, GLfloat);
     void(APIENTRY* Uniform2f)(GLint, GLfloat, GLfloat);
     void(APIENTRY* Uniform3f)(GLint, GLfloat, GLfloat, GLfloat);
     void(APIENTRY* Uniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
-    void(APIENTRY* Uniform1fv)(GLint, GLsizei, const GLfloat*);
-    void(APIENTRY* Uniform2fv)(GLint, GLsizei, const GLfloat*);
-    void(APIENTRY* Uniform3fv)(GLint, GLsizei, const GLfloat*);
-    void(APIENTRY* Uniform4fv)(GLint, GLsizei, const GLfloat*);
-    void(APIENTRY* UniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat*);
-    void(APIENTRY* UniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat*);
-    void(APIENTRY* GenVertexArrays)(GLsizei, GLuint*);
-    void(APIENTRY* BindVertexArray)(GLuint);
-    void(APIENTRY* DeleteVertexArrays)(GLsizei, const GLuint*);
     void(APIENTRY* ActiveTexture)(GLenum);
     void(APIENTRY* BindFramebuffer)(GLenum, GLuint);
     void(APIENTRY* GenFramebuffers)(GLsizei, GLuint*);
@@ -373,7 +341,6 @@ struct Gl {
     GLenum(APIENTRY* CheckFramebufferStatus)(GLenum);
     void(APIENTRY* BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
     void(APIENTRY* BindSampler)(GLuint, GLuint);
-    void(APIENTRY* BindBuffer)(GLenum, GLuint);
 };
 
 using Resolver = void* (*)(const char*);
@@ -396,25 +363,14 @@ bool load(Resolver r, T& fn, const char* name) {
 }
 
 bool load_gl(Resolver r, Gl& g) {
-    return load(r, g.CreateShader, "glCreateShader") && load(r, g.ShaderSource, "glShaderSource") &&
-           load(r, g.CompileShader, "glCompileShader") && load(r, g.GetShaderiv, "glGetShaderiv") &&
-           load(r, g.GetShaderInfoLog, "glGetShaderInfoLog") && load(r, g.CreateProgram, "glCreateProgram") &&
-           load(r, g.AttachShader, "glAttachShader") && load(r, g.LinkProgram, "glLinkProgram") &&
-           load(r, g.GetProgramiv, "glGetProgramiv") && load(r, g.GetProgramInfoLog, "glGetProgramInfoLog") &&
-           load(r, g.DeleteShader, "glDeleteShader") && load(r, g.DeleteProgram, "glDeleteProgram") &&
-           load(r, g.IsProgram, "glIsProgram") && load(r, g.UseProgram, "glUseProgram") &&
-           load(r, g.GetUniformLocation, "glGetUniformLocation") && load(r, g.GetActiveUniform, "glGetActiveUniform") &&
-           load(r, g.GetUniformfv, "glGetUniformfv") && load(r, g.GetUniformiv, "glGetUniformiv") &&
-           load(r, g.Uniform1i, "glUniform1i") && load(r, g.Uniform1f, "glUniform1f") && load(r, g.Uniform2f, "glUniform2f") &&
-           load(r, g.Uniform3f, "glUniform3f") && load(r, g.Uniform4f, "glUniform4f") && load(r, g.Uniform1fv, "glUniform1fv") &&
-           load(r, g.Uniform2fv, "glUniform2fv") && load(r, g.Uniform3fv, "glUniform3fv") && load(r, g.Uniform4fv, "glUniform4fv") &&
-           load(r, g.UniformMatrix3fv, "glUniformMatrix3fv") && load(r, g.UniformMatrix4fv, "glUniformMatrix4fv") &&
-           load(r, g.GenVertexArrays, "glGenVertexArrays") && load(r, g.BindVertexArray, "glBindVertexArray") &&
-           load(r, g.DeleteVertexArrays, "glDeleteVertexArrays") && load(r, g.ActiveTexture, "glActiveTexture") &&
+    return load(r, g.DeleteProgram, "glDeleteProgram") && load(r, g.UseProgram, "glUseProgram") &&
+           load(r, g.GetUniformLocation, "glGetUniformLocation") && load(r, g.Uniform1i, "glUniform1i") &&
+           load(r, g.Uniform1f, "glUniform1f") && load(r, g.Uniform2f, "glUniform2f") && load(r, g.Uniform3f, "glUniform3f") &&
+           load(r, g.Uniform4f, "glUniform4f") && load(r, g.ActiveTexture, "glActiveTexture") &&
            load(r, g.BindFramebuffer, "glBindFramebuffer") && load(r, g.GenFramebuffers, "glGenFramebuffers") &&
            load(r, g.DeleteFramebuffers, "glDeleteFramebuffers") && load(r, g.FramebufferTexture2D, "glFramebufferTexture2D") &&
            load(r, g.CheckFramebufferStatus, "glCheckFramebufferStatus") && load(r, g.BlitFramebuffer, "glBlitFramebuffer") &&
-           load(r, g.BindSampler, "glBindSampler") && load(r, g.BindBuffer, "glBindBuffer");
+           load(r, g.BindSampler, "glBindSampler");
 }
 
 struct Program {
@@ -432,7 +388,6 @@ struct Program {
 struct GlSide {
     bool loaded = false, failed = false;
     Gl gl{};
-    GLuint vertex = 0, vao = 0;
     GLuint screen_tex = 0;
     int screen_w = 0, screen_h = 0;
     GLuint hdr_tex = 0, hdr_fbo = 0;
@@ -445,115 +400,20 @@ LARGE_INTEGER g_start{};
 std::uint64_t g_frame_index = 0;
 GLuint g_light_program = 0;           // render thread
 
-std::string info_log(Gl& g, GLuint object, bool program) {
-    GLint n = 0;
-    if (program) g.GetProgramiv(object, kInfoLogLength, &n);
-    else g.GetShaderiv(object, kInfoLogLength, &n);
-    if (n <= 1) return "(no message)";
-    std::string s(static_cast<std::size_t>(n), '\0');
-    if (program) g.GetProgramInfoLog(object, n, nullptr, s.data());
-    else g.GetShaderInfoLog(object, n, nullptr, s.data());
-    while (!s.empty() && (s.back() == '\0' || s.back() == '\n' || s.back() == '\r')) s.pop_back();
-    return s;
-}
-
-GLuint compile(Gl& g, GLenum kind, const std::string& source, std::string& error) {
-    const GLuint s = g.CreateShader(kind);
-    const char* p = source.c_str();
-    g.ShaderSource(s, 1, &p, nullptr);
-    g.CompileShader(s);
-    GLint ok = 0;
-    g.GetShaderiv(s, kCompileStatus, &ok);
-    if (!ok) {
-        error = info_log(g, s, false);
-        g.DeleteShader(s);
-        return 0;
-    }
-    return s;
-}
-
 void release_side() {
     GlSide& s = g_side;
     if (s.loaded && s.context && wglGetCurrentContext() == s.context) {
         for (Program& p : s.programs)
             if (p.program) s.gl.DeleteProgram(p.program);
-        if (s.vertex) s.gl.DeleteShader(s.vertex);
-        if (s.vao) s.gl.DeleteVertexArrays(1, &s.vao);
         if (s.screen_tex) glDeleteTextures(1, &s.screen_tex);
         if (s.hdr_tex) glDeleteTextures(1, &s.hdr_tex);
         if (s.hdr_fbo) s.gl.DeleteFramebuffers(1, &s.hdr_fbo);
     }
     s.programs.clear();
-    s.vertex = s.vao = s.screen_tex = s.hdr_tex = s.hdr_fbo = 0;
+    s.screen_tex = s.hdr_tex = s.hdr_fbo = 0;
     s.screen_w = s.screen_h = s.hdr_w = s.hdr_h = 0;
     s.context = nullptr;
     g_light_program = 0;
-}
-
-struct Saved {
-    GLint program, vao, active_texture, texture[kUnits], sampler[kUnits], read_fb, draw_fb, read_buffer, viewport[4], unpack_buffer;
-    GLboolean blend, depth, cull, scissor, stencil, srgb, color_mask[4];
-};
-
-void save(Gl& g, Saved& s, int units) {
-    glGetIntegerv(kCurrentProgram, &s.program);
-    glGetIntegerv(kVertexArrayBinding, &s.vao);
-    glGetIntegerv(kActiveTexture, &s.active_texture);
-    for (int u = 0; u < units; ++u) {
-        g.ActiveTexture(kTexture0 + u);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &s.texture[u]);
-        glGetIntegerv(kSamplerBinding, &s.sampler[u]);
-    }
-    glGetIntegerv(kReadFramebufferBinding, &s.read_fb);
-    glGetIntegerv(kDrawFramebufferBinding, &s.draw_fb);
-    glGetIntegerv(GL_READ_BUFFER, &s.read_buffer);
-    glGetIntegerv(GL_VIEWPORT, s.viewport);
-    glGetIntegerv(kPixelUnpackBufferBinding, &s.unpack_buffer);
-    glGetBooleanv(GL_COLOR_WRITEMASK, s.color_mask);
-    s.blend = glIsEnabled(GL_BLEND);
-    s.depth = glIsEnabled(GL_DEPTH_TEST);
-    s.cull = glIsEnabled(GL_CULL_FACE);
-    s.scissor = glIsEnabled(GL_SCISSOR_TEST);
-    s.stencil = glIsEnabled(GL_STENCIL_TEST);
-    s.srgb = glIsEnabled(kFramebufferSrgb);
-}
-
-void set_enabled(GLenum cap, GLboolean on) {
-    if (on) glEnable(cap);
-    else glDisable(cap);
-}
-
-void restore(Gl& g, const Saved& s, int units) {
-    g.UseProgram(static_cast<GLuint>(s.program));
-    g.BindVertexArray(static_cast<GLuint>(s.vao));
-    for (int u = 0; u < units; ++u) {
-        g.ActiveTexture(kTexture0 + u);
-        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(s.texture[u]));
-        g.BindSampler(static_cast<GLuint>(u), static_cast<GLuint>(s.sampler[u]));
-    }
-    g.ActiveTexture(static_cast<GLenum>(s.active_texture));
-    g.BindFramebuffer(kReadFramebuffer, static_cast<GLuint>(s.read_fb));
-    g.BindFramebuffer(kDrawFramebuffer, static_cast<GLuint>(s.draw_fb));
-    glReadBuffer(static_cast<GLenum>(s.read_buffer));
-    g.BindBuffer(kPixelUnpackBuffer, static_cast<GLuint>(s.unpack_buffer));
-    glViewport(s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]);
-    glColorMask(s.color_mask[0], s.color_mask[1], s.color_mask[2], s.color_mask[3]);
-    set_enabled(GL_BLEND, s.blend);
-    set_enabled(GL_DEPTH_TEST, s.depth);
-    set_enabled(GL_CULL_FACE, s.cull);
-    set_enabled(GL_SCISSOR_TEST, s.scissor);
-    set_enabled(GL_STENCIL_TEST, s.stencil);
-    set_enabled(kFramebufferSrgb, s.srgb);
-}
-
-void plain_state() {
-    glDisable(GL_BLEND);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(kFramebufferSrgb);   // copy and draw without colour conversion
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
 
 struct Snapshot {
@@ -594,17 +454,8 @@ bool ready_side(Resolver resolver) {
         }
         side.loaded = true;
     }
-    if (!side.context) {
-        side.context = context;
-        std::string error;
-        side.vertex = compile(side.gl, kVertexShader, kVertex, error);
-        side.gl.GenVertexArrays(1, &side.vao);
-        if (!side.vertex) {
-            std::lock_guard<std::mutex> lock(g_mutex);
-            g_gl_error = "the vertex shader did not compile: " + error;
-        }
-    }
-    return side.vertex != 0;
+    side.context = context;
+    return true;
 }
 
 // (Re)builds the programs of the list whose source changed.
@@ -629,16 +480,9 @@ void build_programs(const std::vector<Snapshot>& list) {
         p->wants_light = wants_light_uniforms(s.source);
         std::string error;
         const std::string fs_text = fragment_source(s.source, s.stage, s.folder);
-        const GLuint fs = compile(g, kFragmentShader, fs_text, error);
-        if (fs) {
-            const GLuint program = g.CreateProgram();
-            g.AttachShader(program, side.vertex);
-            g.AttachShader(program, fs);
-            g.LinkProgram(program);
-            g.DeleteShader(fs);
-            GLint ok = 0;
-            g.GetProgramiv(program, kLinkStatus, &ok);
-            if (ok) {
+        const GLuint program = sw::render::build_program(sw::render::fullscreen_vertex_glsl(), fs_text, &error, g_resolver);
+        {
+            if (program) {
                 p->program = program;
                 p->ok = true;
                 p->u_scene = g.GetUniformLocation(program, "u_scene");
@@ -649,29 +493,7 @@ void build_programs(const std::vector<Snapshot>& list) {
                                                               {"u_normal", "gnormal"}, {"u_albedo", "gcolor"}, {"u_velocity", "gvelocity"}};
                 for (int u = 0; u < kUnits; ++u)
                     for (int k = 0; k < 2; ++k) p->samplers[u][k] = g.GetUniformLocation(program, kNames[u][k]);
-                GLint count = 0;
-                g.GetProgramiv(program, kActiveUniforms, &count);
-                for (GLint i = 0; i < count; ++i) {
-                    char name[256] = {};
-                    GLint size = 0;
-                    GLenum type = 0;
-                    g.GetActiveUniform(program, static_cast<GLuint>(i), sizeof(name) - 1, nullptr, &size, &type, name);
-                    std::string n = name;
-                    if (n.rfind("u_", 0) == 0 || n.rfind("gl_", 0) == 0) continue;
-                    if (!(type == kFloat || type == kVec2 || type == kVec3 || type == kVec4 || type == kInt || type == kBool || type == kMat3 ||
-                          type == kMat4))
-                        continue;   // samplers and the rest
-                    const std::size_t br = n.find('[');
-                    if (br != std::string::npos) {
-                        const std::string base = n.substr(0, br);
-                        for (GLint k = 0; k < size; ++k) p->active.push_back(base + "[" + std::to_string(k) + "]");
-                    } else {
-                        p->active.push_back(n);
-                    }
-                }
-            } else {
-                error = info_log(g, program, true);
-                g.DeleteProgram(program);
+                p->active = sw::render::active_uniforms(program, {"u_", "gl_"}, g_resolver);   // for forwarding
             }
         }
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -758,10 +580,10 @@ bool draw_screen(Resolver resolver, GLuint framebuffer, int width, int height) {
     build_programs(list);
     const GLuint light = find_light_program(g);
 
-    Saved saved{};
-    save(g, saved, 1);
-    g.BindBuffer(kPixelUnpackBuffer, 0);
-    g.ActiveTexture(kTexture0);
+    int drawn = 0;
+    {
+    sw::render::GlState keep(1, resolver);   // saved here, put back at the end of the block; the plain state of a pass
+    if (!keep.ok()) return false;
     g.BindSampler(0, 0);
     if (!side.screen_tex) glGenTextures(1, &side.screen_tex);
     glBindTexture(GL_TEXTURE_2D, side.screen_tex);
@@ -778,11 +600,8 @@ bool draw_screen(Resolver resolver, GLuint framebuffer, int width, int height) {
     g.BindFramebuffer(kDrawFramebuffer, framebuffer);
     if (framebuffer == 0) glReadBuffer(GL_BACK);
     glViewport(0, 0, width, height);
-    plain_state();
-    g.BindVertexArray(side.vao);
 
     const float seconds = seconds_now();
-    int drawn = 0;
     for (const Snapshot& s : list) {
         Program* p = const_cast<Program*>(program_of(s.name));
         if (!p || !p->ok) continue;
@@ -791,10 +610,9 @@ bool draw_screen(Resolver resolver, GLuint framebuffer, int width, int height) {
         if (p->u_scene >= 0) g.Uniform1i(p->u_scene, 0);
         common_uniforms(g, *p, width, height, seconds, s.uniforms);
         forward_uniforms(g, *p, light, s.uniforms);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        ++drawn;
+        if (sw::render::draw_fullscreen(resolver)) ++drawn;
     }
-    restore(g, saved, 1);
+    }
     drop_removed();
     ++g_frame_index;
     g_last_w.store(width);
@@ -820,9 +638,8 @@ bool draw_hdr(Resolver resolver, const HdrTarget& t, GLuint light_override) {
     build_programs(list);
     const GLuint light = light_override ? light_override : find_light_program(g);
 
-    Saved saved{};
-    save(g, saved, kUnits);
-    g.BindBuffer(kPixelUnpackBuffer, 0);
+    sw::render::GlState keep(kUnits, resolver);   // saved here, put back on return; the plain state of a pass
+    if (!keep.ok()) return false;
     // the temporary target: RGBA16F at the size of the scene
     if (!side.hdr_tex) glGenTextures(1, &side.hdr_tex);
     if (!side.hdr_fbo) g.GenFramebuffers(1, &side.hdr_fbo);
@@ -841,13 +658,8 @@ bool draw_hdr(Resolver resolver, const HdrTarget& t, GLuint light_override) {
         side.hdr_h = t.height;
     }
     g.BindFramebuffer(kFramebuffer, side.hdr_fbo);
-    if (g.CheckFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
-        restore(g, saved, kUnits);
-        return false;
-    }
+    if (g.CheckFramebufferStatus(kFramebuffer) != kFramebufferComplete) return false;
     glViewport(0, 0, t.width, t.height);
-    plain_state();
-    g.BindVertexArray(side.vao);
     for (int u = 0; u < kUnits; ++u) {
         g.ActiveTexture(kTexture0 + u);
         g.BindSampler(static_cast<GLuint>(u), 0);
@@ -867,7 +679,7 @@ bool draw_hdr(Resolver resolver, const HdrTarget& t, GLuint light_override) {
                 if (p->samplers[u][k] >= 0) g.Uniform1i(p->samplers[u][k], u);
         common_uniforms(g, *p, t.width, t.height, seconds, s.uniforms);
         forward_uniforms(g, *p, light, s.uniforms);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        if (!sw::render::draw_fullscreen(resolver)) continue;
         // temporary -> scene (the next effect and the tonemap read it there)
         g.BindFramebuffer(kReadFramebuffer, side.hdr_fbo);
         glReadBuffer(kColorAttachment0);
@@ -875,7 +687,6 @@ bool draw_hdr(Resolver resolver, const HdrTarget& t, GLuint light_override) {
         g.BlitFramebuffer(0, 0, t.width, t.height, 0, 0, t.width, t.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         ++drawn;
     }
-    restore(g, saved, kUnits);
     if (drawn > 0) g_hdr_frames.fetch_add(1);
     return drawn > 0;
 }
