@@ -1,8 +1,8 @@
 // sdk_testmod - a DLL for swsdk_test: it exports what SW_MOD exports for the SDK services (swmod_name, swmod_status,
 // swmod_service) without starting a mod thread, sets a status and offers a service when it is loaded (REPORT 3.232).
 
-#include "sw/mod_status.hpp"
-#include "sw/services.hpp"
+#include "sw/services/mod_status.hpp"
+#include "sw/services/services.hpp"
 
 #include <windows.h>
 

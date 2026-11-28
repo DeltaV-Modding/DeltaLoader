@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sw/hook.hpp - DeltaLoader</title>
+<title>sw/core/hook.hpp - DeltaLoader</title>
 <meta name="description" content="The hook mechanics: install, replace, remove, plan, arguments of the hooked function.">
 <script>try{var t=localStorage.getItem("dl-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
@@ -13,93 +13,169 @@
 <body data-root="../../">
 <a class="skip" href="#main">Skip to content</a>
 <header class="topbar"><div class="topbar-in"><button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button><a class="brand" href="../../"><img src="../../assets/logo.png" alt="" width="28" height="28"><span>DeltaLoader</span><em>Docs</em></a><nav class="topnav" aria-label="Main"><a href="../../getting-started/introduction/">Getting Started</a><a href="../../players/installing-mods/">Players</a><a href="../../developer/environment/">Developers</a><a href="../../technical/architecture/">Technical</a><a href="../../resources/downloads/">Resources</a><a href="../../reference/overview/" class="on">API wiki</a></nav><div class="topbar-end"><button class="search-btn" id="search-open" type="button" aria-label="Search documentation"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.7"/><path d="M10.6 10.6 14 14"/></svg><span>Search</span><kbd>Ctrl K</kbd></button><label class="version"><span class="sr">Documentation version</span><select id="version" aria-label="Documentation version"><option value="1.15.27" selected>Game 1.15.27 (current)</option></select></label><button class="icon-btn" id="theme" type="button" aria-label="Switch colour theme" title="Light / dark"><svg class="i-moon" width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M15.8 10.8A6.6 6.6 0 0 1 7.2 2.2 6.6 6.6 0 1 0 15.8 10.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><svg class="i-sun" width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="3.2" stroke="currentColor" stroke-width="1.5"/><path d="M9 1.5v1.8M9 14.7v1.8M1.5 9h1.8M14.7 9h1.8M3.7 3.7l1.3 1.3M13 13l1.3 1.3M14.3 3.7 13 5M5 13l-1.3 1.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><a class="icon-btn" href="https://github.com/DeltaV-Modding/DeltaLoader" rel="noopener" aria-label="GitHub"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a></div></div></header>
-<div class="layout"><nav class="sidebar" id="sidebar" aria-label="Documentation"><details class="nav-group"><summary><span>Getting Started</span><span class="count">7</span></summary><ul><li><a href="../../getting-started/introduction/">Introduction</a></li><li><a href="../../getting-started/requirements/">System requirements</a></li><li><a href="../../getting-started/installation/">Installation</a></li><li><a href="../../getting-started/first-launch/">First launch</a></li><li><a href="../../getting-started/updating/">Updating the loader</a></li><li><a href="../../getting-started/uninstallation/">Uninstallation</a></li><li><a href="../../getting-started/faq/">Frequently asked questions</a></li></ul></details><details class="nav-group"><summary><span>Players</span><span class="count">11</span></summary><ul><li><a href="../../players/installing-mods/">Installing mods</a></li><li><a href="../../players/removing-mods/">Removing mods</a></li><li><a href="../../players/updating-mods/">Updating mods</a></li><li><a href="../../players/configuration/">Mod configuration</a></li><li><a href="../../players/shaders-and-clouds/">Shader settings and clouds</a></li><li><a href="../../players/dependencies/">Mod dependencies</a></li><li><a href="../../players/compatibility/">Mod compatibility</a></li><li><a href="../../players/profiles/">Mod profiles</a></li><li><a href="../../players/troubleshooting/">Troubleshooting</a></li><li><a href="../../players/error-messages/">Understanding error messages</a></li><li><a href="../../players/logs/">Log files and crash reports</a></li></ul></details><details class="nav-group"><summary><span>Developers</span><span class="count">12</span></summary><ul><li><a href="../../developer/environment/">Development environment setup</a></li><li><a href="../../developer/first-mod/">Creating your first mod</a></li><li><a href="../../developer/project-structure/">Project structure</a></li><li><a href="../../developer/manifest/">Mod manifest and metadata</a></li><li><a href="../../developer/lifecycle/">Mod lifecycle</a></li><li><a href="../../developer/hooks/">Events and hooks</a></li><li><a href="../../developer/api/">API reference</a></li><li><a href="../../developer/dependency-management/">Dependency management</a></li><li><a href="../../developer/inter-mod/">Inter-mod communication</a></li><li><a href="../../developer/config-api/">Configuration API</a></li><li><a href="../../developer/debugging/">Logging and debugging</a></li><li><a href="../../developer/publishing/">Packaging and publishing mods</a></li></ul></details><details class="nav-group"><summary><span>Technical</span><span class="count">9</span></summary><ul><li><a href="../../technical/architecture/">Loader architecture</a></li><li><a href="../../technical/discovery/">Mod discovery</a></li><li><a href="../../technical/loading-pipeline/">Mod loading pipeline</a></li><li><a href="../../technical/dependency-resolution/">Dependency resolution</a></li><li><a href="../../technical/assembly-loading/">Assembly loading</a></li><li><a href="../../technical/runtime-integration/">Runtime integration</a></li><li><a href="../../technical/compatibility-system/">Compatibility system</a></li><li><a href="../../technical/version-management/">Version management</a></li><li><a href="../../technical/internal-apis/">Internal APIs</a></li></ul></details><details class="nav-group"><summary><span>Resources</span><span class="count">8</span></summary><ul><li><a href="../../resources/downloads/">Downloads</a></li><li><a href="../../resources/changelog/">Changelog</a></li><li><a href="../../resources/release-history/">Release history</a></li><li><a href="../../resources/game-versions/">Supported game versions</a></li><li><a href="../../resources/platforms/">Supported platforms</a></li><li><a href="../../resources/community/">Community links</a></li><li><a href="../../resources/github/">GitHub repository</a></li><li><a href="../../resources/contributing/">Contributing guidelines</a></li></ul></details><details class="nav-group" open><summary><span>API wiki</span><span class="count">40</span></summary><ul><li><a href="../../reference/overview/">API wiki overview</a></li><li><a href="../../reference/sdk-layout/">SDK layout and build system</a></li><li><a href="../../reference/recipes/">Recipes</a></li><li><a href="../../reference/generated/">Generated tables</a></li><li><a href="../../reference/h-audio/">sw/audio.hpp</a></li><li><a href="../../reference/h-camera/">sw/camera.hpp</a></li><li><a href="../../reference/h-clouds/">sw/clouds.hpp</a></li><li><a href="../../reference/h-console/">sw/console.hpp</a></li><li><a href="../../reference/h-discord/">sw/discord.hpp</a></li><li><a href="../../reference/h-events/">sw/events.hpp</a></li><li><a href="../../reference/h-flags/">sw/flags.hpp</a></li><li><a href="../../reference/h-game/">sw/game.hpp</a></li><li><a href="../../reference/h-game-state/">sw/game_state.hpp</a></li><li><a href="../../reference/h-hook/" aria-current="page" class="active">sw/hook.hpp</a></li><li><a href="../../reference/h-input/">sw/input.hpp</a></li><li><a href="../../reference/h-instances/">sw/instances.hpp</a></li><li><a href="../../reference/h-mapicons/">sw/mapicons.hpp</a></li><li><a href="../../reference/h-mesh/">sw/mesh.hpp</a></li><li><a href="../../reference/h-mod/">sw/mod.hpp</a></li><li><a href="../../reference/h-network/">sw/network.hpp</a></li><li><a href="../../reference/h-obj/">sw/obj.hpp</a></li><li><a href="../../reference/h-overlay/">sw/overlay.hpp</a></li><li><a href="../../reference/h-physics/">sw/physics.hpp</a></li><li><a href="../../reference/h-postfx/">sw/postfx.hpp</a></li><li><a href="../../reference/h-render/">sw/render.hpp</a></li><li><a href="../../reference/h-runtime/">sw/runtime.hpp</a></li><li><a href="../../reference/h-settings/">sw/settings.hpp</a></li><li><a href="../../reference/h-shader/">sw/shader.hpp</a></li><li><a href="../../reference/h-shader-build/">sw/shader_build.hpp</a></li><li><a href="../../reference/h-signature/">sw/signature.hpp</a></li><li><a href="../../reference/h-start-tiles/">sw/start_tiles.hpp</a></li><li><a href="../../reference/h-textures/">sw/textures.hpp</a></li><li><a href="../../reference/h-tiles/">sw/tiles.hpp</a></li><li><a href="../../reference/h-trees/">sw/trees.hpp</a></li><li><a href="../../reference/h-ui/">sw/ui.hpp</a></li><li><a href="../../reference/h-vehicle/">sw/vehicle.hpp</a></li><li><a href="../../reference/h-vfs/">sw/vfs.hpp</a></li><li><a href="../../reference/h-views/">sw/views.hpp</a></li><li><a href="../../reference/h-weather/">sw/weather.hpp</a></li><li><a href="../../reference/h-world/">sw/world.hpp</a></li></ul></details><div class="side-help"><strong>Need help?</strong>Ask on the <a href="https://discord.gg/HH3ezeD8BD" rel="noopener">Discord server</a> or open an <a href="https://github.com/DeltaV-Modding/DeltaLoader/issues" rel="noopener">issue on GitHub</a>.</div></nav><div class="scrim" id="scrim"></div><main class="content" id="main"><article><ol class="crumbs" aria-label="Breadcrumb"><li><a href="../../">Home</a></li><li><a href="../../reference/overview/">API Wiki</a></li><li aria-current="page">sw/hook.hpp</li></ol><h1>sw/hook.hpp</h1><p class="lead">The hook mechanics: install, replace, remove, plan, arguments of the hooked function.</p><p>Source: <a href="https://github.com/DeltaV-Modding/DeltaLoader/blob/main/include/sw/hook.hpp" rel="noopener">include/sw/hook.hpp</a></p>
-<div class="code"><div class="code-bar"><span class="code-lang">hook.hpp</span><button class="copy" type="button" aria-label="Copy code">Copy</button></div><pre><code class="lang-cpp"><span class="tk-p">#include &lt;cstddef&gt;</span>
-<span class="tk-p">#include &lt;cstdint&gt;</span>
-<span class="tk-p">#include &lt;string&gt;</span>
+<div class="layout"><nav class="sidebar" id="sidebar" aria-label="Documentation"><details class="nav-group"><summary><span>Getting Started</span><span class="count">7</span></summary><ul><li><a href="../../getting-started/introduction/">Introduction</a></li><li><a href="../../getting-started/requirements/">System requirements</a></li><li><a href="../../getting-started/installation/">Installation</a></li><li><a href="../../getting-started/first-launch/">First launch</a></li><li><a href="../../getting-started/updating/">Updating the loader</a></li><li><a href="../../getting-started/uninstallation/">Uninstallation</a></li><li><a href="../../getting-started/faq/">Frequently asked questions</a></li></ul></details><details class="nav-group"><summary><span>Players</span><span class="count">11</span></summary><ul><li><a href="../../players/installing-mods/">Installing mods</a></li><li><a href="../../players/removing-mods/">Removing mods</a></li><li><a href="../../players/updating-mods/">Updating mods</a></li><li><a href="../../players/configuration/">Mod configuration</a></li><li><a href="../../players/shaders-and-clouds/">Shader settings and clouds</a></li><li><a href="../../players/dependencies/">Mod dependencies</a></li><li><a href="../../players/compatibility/">Mod compatibility</a></li><li><a href="../../players/profiles/">Mod profiles</a></li><li><a href="../../players/troubleshooting/">Troubleshooting</a></li><li><a href="../../players/error-messages/">Understanding error messages</a></li><li><a href="../../players/logs/">Log files and crash reports</a></li></ul></details><details class="nav-group"><summary><span>Developers</span><span class="count">12</span></summary><ul><li><a href="../../developer/environment/">Development environment setup</a></li><li><a href="../../developer/first-mod/">Creating your first mod</a></li><li><a href="../../developer/project-structure/">Project structure</a></li><li><a href="../../developer/manifest/">Mod manifest and metadata</a></li><li><a href="../../developer/lifecycle/">Mod lifecycle</a></li><li><a href="../../developer/hooks/">Events and hooks</a></li><li><a href="../../developer/api/">API reference</a></li><li><a href="../../developer/dependency-management/">Dependency management</a></li><li><a href="../../developer/inter-mod/">Inter-mod communication</a></li><li><a href="../../developer/config-api/">Configuration API</a></li><li><a href="../../developer/debugging/">Logging and debugging</a></li><li><a href="../../developer/publishing/">Packaging and publishing mods</a></li></ul></details><details class="nav-group"><summary><span>Technical</span><span class="count">9</span></summary><ul><li><a href="../../technical/architecture/">Loader architecture</a></li><li><a href="../../technical/discovery/">Mod discovery</a></li><li><a href="../../technical/loading-pipeline/">Mod loading pipeline</a></li><li><a href="../../technical/dependency-resolution/">Dependency resolution</a></li><li><a href="../../technical/assembly-loading/">Assembly loading</a></li><li><a href="../../technical/runtime-integration/">Runtime integration</a></li><li><a href="../../technical/compatibility-system/">Compatibility system</a></li><li><a href="../../technical/version-management/">Version management</a></li><li><a href="../../technical/internal-apis/">Internal APIs</a></li></ul></details><details class="nav-group"><summary><span>Resources</span><span class="count">8</span></summary><ul><li><a href="../../resources/downloads/">Downloads</a></li><li><a href="../../resources/changelog/">Changelog</a></li><li><a href="../../resources/release-history/">Release history</a></li><li><a href="../../resources/game-versions/">Supported game versions</a></li><li><a href="../../resources/platforms/">Supported platforms</a></li><li><a href="../../resources/community/">Community links</a></li><li><a href="../../resources/github/">GitHub repository</a></li><li><a href="../../resources/contributing/">Contributing guidelines</a></li></ul></details><details class="nav-group" open><summary><span>API wiki</span><span class="count">50</span></summary><ul><li><a href="../../reference/overview/">API wiki overview</a></li><li><a href="../../reference/sdk-layout/">SDK layout and build system</a></li><li><a href="../../reference/recipes/">Recipes</a></li><li><a href="../../reference/generated/">Generated tables</a></li><li><a href="../../reference/h-audio/">sw/world/audio.hpp</a></li><li><a href="../../reference/h-camera/">sw/render/camera.hpp</a></li><li><a href="../../reference/h-clouds/">sw/world/clouds.hpp</a></li><li><a href="../../reference/h-console/">sw/core/console.hpp</a></li><li><a href="../../reference/h-diagnostics/">sw/services/diagnostics.hpp</a></li><li><a href="../../reference/h-discord/">sw/services/discord.hpp</a></li><li><a href="../../reference/h-events/">sw/core/events.hpp</a></li><li><a href="../../reference/h-flags/">sw/render/flags.hpp</a></li><li><a href="../../reference/h-game/">sw/core/game.hpp</a></li><li><a href="../../reference/h-game-state/">sw/world/game_state.hpp</a></li><li><a href="../../reference/h-hook/" aria-current="page" class="active">sw/core/hook.hpp</a></li><li><a href="../../reference/h-input/">sw/ui/input.hpp</a></li><li><a href="../../reference/h-instances/">sw/core/instances.hpp</a></li><li><a href="../../reference/h-lights/">sw/render/lights.hpp</a></li><li><a href="../../reference/h-mapicons/">sw/render/mapicons.hpp</a></li><li><a href="../../reference/h-mesh/">sw/render/mesh.hpp</a></li><li><a href="../../reference/h-mod/">sw/core/mod.hpp</a></li><li><a href="../../reference/h-mod-status/">sw/services/mod_status.hpp</a></li><li><a href="../../reference/h-mod-store/">sw/services/mod_store.hpp</a></li><li><a href="../../reference/h-net-blocks/">sw/net/net_blocks.hpp</a></li><li><a href="../../reference/h-network/">sw/net/network.hpp</a></li><li><a href="../../reference/h-obj/">sw/core/obj.hpp</a></li><li><a href="../../reference/h-overlay/">sw/services/overlay.hpp</a></li><li><a href="../../reference/h-panel/">sw/ui/panel.hpp</a></li><li><a href="../../reference/h-peer/">sw/net/peer.hpp</a></li><li><a href="../../reference/h-physics/">sw/world/physics.hpp</a></li><li><a href="../../reference/h-postfx/">sw/render/postfx.hpp</a></li><li><a href="../../reference/h-render/">sw/render/render.hpp</a></li><li><a href="../../reference/h-runtime/">sw/core/runtime.hpp</a></li><li><a href="../../reference/h-services/">sw/services/services.hpp</a></li><li><a href="../../reference/h-settings/">sw/core/settings.hpp</a></li><li><a href="../../reference/h-shader/">sw/render/shader.hpp</a></li><li><a href="../../reference/h-shader-build/">sw/render/shader_build.hpp</a></li><li><a href="../../reference/h-signature/">sw/core/signature.hpp</a></li><li><a href="../../reference/h-start-tiles/">sw/world/start_tiles.hpp</a></li><li><a href="../../reference/h-tasks/">sw/services/tasks.hpp</a></li><li><a href="../../reference/h-textures/">sw/render/textures.hpp</a></li><li><a href="../../reference/h-tiles/">sw/world/tiles.hpp</a></li><li><a href="../../reference/h-trees/">sw/world/trees.hpp</a></li><li><a href="../../reference/h-ui/">sw/ui/ui.hpp</a></li><li><a href="../../reference/h-ui-kit/">sw/ui/ui_kit.hpp</a></li><li><a href="../../reference/h-vehicle/">sw/world/vehicle.hpp</a></li><li><a href="../../reference/h-vfs/">sw/services/vfs.hpp</a></li><li><a href="../../reference/h-views/">sw/ui/views.hpp</a></li><li><a href="../../reference/h-weather/">sw/world/weather.hpp</a></li><li><a href="../../reference/h-world/">sw/world/world.hpp</a></li></ul></details><div class="side-help"><strong>Need help?</strong>Ask on the <a href="https://discord.gg/HH3ezeD8BD" rel="noopener">Discord server</a> or open an <a href="https://github.com/DeltaV-Modding/DeltaLoader/issues" rel="noopener">issue on GitHub</a>.</div></nav><div class="scrim" id="scrim"></div><main class="content" id="main"><article><ol class="crumbs" aria-label="Breadcrumb"><li><a href="../../">Home</a></li><li><a href="../../reference/overview/">API Wiki</a></li><li aria-current="page">sw/core/hook.hpp</li></ol><h1>sw/core/hook.hpp</h1><p class="lead">The hook mechanics: install, replace, remove, plan, arguments of the hooked function.</p><p>Source: <a href="https://github.com/DeltaV-Modding/DeltaLoader/blob/main/include/sw/core/hook.hpp" rel="noopener">include/sw/core/hook.hpp</a></p>
+<div class="code"><div class="code-bar"><span class="code-lang">hook.hpp</span><button class="copy" type="button" aria-label="Copy code">Copy</button></div><pre><code class="lang-cpp"><span class="tk-c">// hook.hpp - minimal detour mechanism for x64.</span>
+<span class="tk-c">//</span>
+<span class="tk-c">// Purpose: the mapping knows the constructors of the classes (kClassCtors).</span>
+<span class="tk-c">// Whoever hooks the constructor sees every created object of this class -</span>
+<span class="tk-c">// no matter where it is stored. That is the shortest path from the class to</span>
+<span class="tk-c">// the living object.</span>
+<span class="tk-c">//</span>
+<span class="tk-c">// How it works: 5 bytes are written to the start of the target function</span>
+<span class="tk-c">// (jmp rel32) and the original bytes are copied into a trampoline. If the</span>
+<span class="tk-c">// trampoline is not reachable, the hook is rejected - no silent failure.</span>
+<span class="tk-c">//</span>
+<span class="tk-c">// The hook runs BEFORE the original code. The object is not initialized yet</span>
+<span class="tk-c">// at that point; the callback may therefore only read it, not use it.</span>
+<span class="tk-c">//</span>
+<span class="tk-c">// What the mechanism guarantees (and what it does not):</span>
+<span class="tk-c">//   * All four register arguments are preserved (rcx, rdx, r8, r9 and</span>
+<span class="tk-c">//     xmm0-xmm3): the stub saves them before the callback and restores them</span>
+<span class="tk-c">//     afterwards. The hook therefore fits constructors with arbitrary</span>
+<span class="tk-c">//     parameters; stack arguments are untouched anyway.</span>
+<span class="tk-c">//   * The non-volatile registers are saved by the callback itself according</span>
+<span class="tk-c">//     to the ABI.</span>
+<span class="tk-c">//   * The callback may lie arbitrarily far away (mod DLL vs. main module):</span>
+<span class="tk-c">//     the stub calls it through a pointer in its own page. Jumps between</span>
+<span class="tk-c">//     target, stub and trampoline are direct.</span>
+<span class="tk-c">//   * Multiple callbacks per target (up to 32), for shared constructors.</span>
+<span class="tk-c">//   * The overwrite happens atomically if the bytes lie in an aligned</span>
+<span class="tk-c">//     8-byte block - the normal case.</span>
+<span class="tk-c">//</span>
+<span class="tk-c">// Limits that cannot be conjured away:</span>
+<span class="tk-c">//   * The callback runs on the thread of the engine. It has to be fast and</span>
+<span class="tk-c">//     must not throw an exception upwards.</span>
+<span class="tk-c">//   * If the hook triggers an exception, the unwinder cannot read the</span>
+<span class="tk-c">//     machine code of the stub. The stub is therefore not in the unwind</span>
+<span class="tk-c">//     table.</span>
+<span class="tk-c">//   * x64 only. For x86 install() reports &quot;not supported&quot;.</span>
 
+#include &lt;cstddef&gt;
+#include &lt;cstdint&gt;
+#include &lt;<span class="tk-kw">string</span>&gt;
 
-<span class="tk-kw">namespace</span> sw {
+<span class="tk-kw">namespace</span> sw {
 
+<span class="tk-c">// Callback on entry into the hooked function.</span>
+<span class="tk-c">//   self = first argument of the function (for member functions: this)</span>
+<span class="tk-c">//   user = the pointer passed to install()</span>
+<span class="tk-kw">using</span> HookCallback = <span class="tk-kw">void</span> (*)(<span class="tk-kw">void</span>* self, <span class="tk-kw">void</span>* user);
 
-<span class="tk-kw">using</span> HookCallback = <span class="tk-kw">void</span> (*)(<span class="tk-kw">void</span>* self, <span class="tk-kw">void</span>* user);
-
+<span class="tk-c">// Callback that REPLACES the function: it decides whether the original</span>
+<span class="tk-c">// code runs at all.</span>
+<span class="tk-c">//   self   = first argument of the function (for member functions: this)</span>
+<span class="tk-c">//   user   = the pointer passed to install_replace()</span>
+<span class="tk-c">//   result = the value that is returned to the caller</span>
+<span class="tk-c">// Returns true if the original code shall NOT run - the value in *result</span>
+<span class="tk-c">// is then the result of the function. Returns false if the original code</span>
+<span class="tk-c">// shall run as usual (the value is then ignored).</span>
+<span class="tk-c">//</span>
+<span class="tk-c">// A replacement only decides about the call it sees: the next call runs</span>
+<span class="tk-c">// the original again unless the callback decides again.</span>
 <span class="tk-kw">using</span> ReplaceCallback = <span class="tk-kw">bool</span> (*)(<span class="tk-kw">void</span>* self, <span class="tk-kw">void</span>* user, <span class="tk-kw">std</span>::uint64_t* result);
 
+<span class="tk-kw">enum</span> <span class="tk-kw">class</span> HookStatus {
+    ok,
+    unsupported_arch,      <span class="tk-c">// not x64</span>
+    target_invalid,        <span class="tk-c">// target does not lie in the main module</span>
+    already_hooked,        <span class="tk-c">// a hook is already in place at this location</span>
+    decode_failed,         <span class="tk-c">// instructions at the target not safely decodable</span>
+    relocation_failed,     <span class="tk-c">//rel8 jump or no memory in reach</span>
+    alloc_failed,
+    write_failed,
+};
 
-<span class="tk-kw">enum</span> <span class="tk-kw">class</span> HookStatus {
+<span class="tk-kw">const</span> <span class="tk-kw">char</span>* <span class="tk-f">to_string</span>(HookStatus status);
 
-    ok,
+<span class="tk-kw">class</span> Hook {
+<span class="tk-kw">public</span>:
+    <span class="tk-c">// Installs the hook. On errors the target stays unchanged.</span>
+    <span class="tk-kw">static</span> HookStatus <span class="tk-f">install</span>(<span class="tk-kw">void</span>* target, HookCallback callback, <span class="tk-kw">void</span>* user,
+                              <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
 
-    unsupported_arch,      <span class="tk-c">// not x64</span>
-
-    target_invalid,        <span class="tk-c">// target does not lie in the main module</span>
-
-    already_hooked,        <span class="tk-c">// a hook is already in place at this location</span>
-
-    decode_failed,         <span class="tk-c">// instructions at the target not safely decodable</span>
-
-    relocation_failed,     <span class="tk-c">//rel8 jump or no memory in reach</span>
-
-    alloc_failed,
-
-    write_failed,
-
-};
-
-
-<span class="tk-kw">const</span> <span class="tk-kw">char</span>* <span class="tk-f">to_string</span>(HookStatus status);
-
-
-<span class="tk-kw">class</span> Hook {
-
-<span class="tk-kw">public</span>:
-
-
-    <span class="tk-kw">static</span> HookStatus <span class="tk-f">install</span>(<span class="tk-kw">void</span>* target, HookCallback callback, <span class="tk-kw">void</span>* user,
-
-                              <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
-
-
+    <span class="tk-c">// Installs a replacement: the callback decides whether the original</span>
+    <span class="tk-c">// code runs, and the value it writes is then the result of the</span>
+    <span class="tk-c">// function. On errors the target stays unchanged.</span>
     <span class="tk-kw">static</span> HookStatus <span class="tk-f">install_replace</span>(<span class="tk-kw">void</span>* target, ReplaceCallback replace, <span class="tk-kw">void</span>* user,
                                       <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
+
+    <span class="tk-c">// Installs a DETOUR: `detour` runs instead of the target and receives</span>
+    <span class="tk-c">// the arguments of the target unchanged. `*original` is set to a</span>
+    <span class="tk-c">// function of the same signature that runs the overwritten code and</span>
+    <span class="tk-c">// continues the target - the detour usually calls it.</span>
+    <span class="tk-c">//</span>
+    <span class="tk-c">//   using CreateFileW_t = HANDLE(WINAPI*)(LPCWSTR, DWORD, ...);</span>
+    <span class="tk-c">//   CreateFileW_t original = nullptr;</span>
+    <span class="tk-c">//   sw::Hook::install_detour(&amp;CreateFileW, &amp;my_CreateFileW,</span>
+    <span class="tk-c">//                            reinterpret_cast&lt;void**&gt;(&amp;original), error);</span>
+    <span class="tk-c">//</span>
+    <span class="tk-c">// Unlike install() this accepts a target in ANY module (the game,</span>
+    <span class="tk-c">// kernelbase, steam_api64, ...) - the mod DLL may then hook a function</span>
+    <span class="tk-c">// it did not write itself.</span>
+    <span class="tk-c">//</span>
+    <span class="tk-c">// Several detours on the same target chain: the newest runs first and</span>
+    <span class="tk-c">// its `original` is the detour installed before it, the oldest one's</span>
+    <span class="tk-c">// `original` is the overwritten code. The order is the reverse of the</span>
+    <span class="tk-c">// installation order (last in, first run).</span>
+    <span class="tk-kw">static</span> HookStatus <span class="tk-f">install_detour</span>(<span class="tk-kw">void</span>* target, <span class="tk-kw">void</span>* detour, <span class="tk-kw">void</span>** original,
+                                     <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
+
+    <span class="tk-c">// Removes this detour from the chain. If it was the last one, the</span>
+    <span class="tk-c">// original bytes of the target are restored.</span>
+    <span class="tk-kw">static</span> HookStatus <span class="tk-f">remove_detour</span>(<span class="tk-kw">void</span>* target, <span class="tk-kw">void</span>* detour, <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
+
+    <span class="tk-c">// Removes a replacement again.</span>
     <span class="tk-kw">static</span> HookStatus <span class="tk-f">remove_replace</span>(<span class="tk-kw">void</span>* target, ReplaceCallback replace, <span class="tk-kw">void</span>* user,
                                      <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
 
-    <span class="tk-kw">static</span> HookStatus <span class="tk-f">remove</span>(<span class="tk-kw">void</span>* target, <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
+    <span class="tk-c">// Installs a hook. If one is already in place at this location (for</span>
+    <span class="tk-c">// example a constructor shared by several classes), the callback is</span>
+    <span class="tk-c">// appended; the same callback with the same user is rejected.</span>
+    <span class="tk-c">//</span>
+    <span class="tk-c">// Removes the hook with all callbacks and restores the original bytes.</span>
+    <span class="tk-kw">static</span> HookStatus <span class="tk-f">remove</span>(<span class="tk-kw">void</span>* target, <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
 
-    <span class="tk-kw">static</span> HookStatus <span class="tk-f">remove_callback</span>(<span class="tk-kw">void</span>* target, HookCallback callback, <span class="tk-kw">void</span>* user,
+    <span class="tk-c">// Removes only this one callback. If it was the last one, the original</span>
+    <span class="tk-c">// bytes are restored.</span>
+    <span class="tk-kw">static</span> HookStatus <span class="tk-f">remove_callback</span>(<span class="tk-kw">void</span>* target, HookCallback callback, <span class="tk-kw">void</span>* user,
+                                      <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
 
-                                      <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
+    <span class="tk-c">// Checks purely arithmetically whether a hook would be possible at</span>
+    <span class="tk-c">// these bytes: decodes the first instructions until 5 bytes are</span>
+    <span class="tk-c">// covered. Writes nothing and needs no process - that way every target</span>
+    <span class="tk-c">// can be checked in advance on the file on disk (swinject hookcheck).</span>
+    <span class="tk-c">// length = number of bytes install() would overwrite.</span>
+    <span class="tk-kw">static</span> HookStatus <span class="tk-f">plan</span>(<span class="tk-kw">const</span> <span class="tk-kw">std</span>::uint8_t* code, <span class="tk-kw">std</span>::size_t available,
+                           <span class="tk-kw">std</span>::size_t&amp; length, <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
 
+    <span class="tk-kw">static</span> <span class="tk-kw">bool</span> <span class="tk-f">is_hooked</span>(<span class="tk-kw">void</span>* target);
+    <span class="tk-kw">static</span> <span class="tk-kw">std</span>::size_t <span class="tk-f">count</span>();
 
-    <span class="tk-kw">static</span> HookStatus <span class="tk-f">plan</span>(<span class="tk-kw">const</span> <span class="tk-kw">std</span>::uint8_t* code, <span class="tk-kw">std</span>::size_t available,
+    <span class="tk-c">// Valid only inside a callback: the integer argument number index</span>
+    <span class="tk-c">// (0 = rcx, 1 = rdx, 2 = r8, 3 = r9, from 4 on the stack) of the hooked</span>
+    <span class="tk-c">// function, as it was on entry. Outside a callback 0.</span>
+    <span class="tk-c">// It does not deliver floating point arguments (xmm0-3).</span>
+    <span class="tk-kw">static</span> <span class="tk-kw">std</span>::uint64_t <span class="tk-f">arg</span>(<span class="tk-kw">unsigned</span> index);
 
-                           <span class="tk-kw">std</span>::size_t&amp; length, <span class="tk-kw">std</span>::<span class="tk-kw">string</span>&amp; error);
+    <span class="tk-c">// Short form of arg(1) as a pointer.</span>
+    <span class="tk-kw">static</span> <span class="tk-kw">void</span>* <span class="tk-f">arg2</span>();
 
+    <span class="tk-c">// The address of the slot that holds the return address of the hooked call (the stack pointer at the entry of the hooked function),</span>
+    <span class="tk-c">// or 0 outside a callback. A sample of the stack of the thread later sees the same value as the stack pointer after it has unwound</span>
+    <span class="tk-c">// that call, minus 8: that is how a call that is still running is told from one that has returned.</span>
+    <span class="tk-kw">static</span> <span class="tk-kw">std</span>::uintptr_t <span class="tk-f">return_slot</span>();
 
-    <span class="tk-kw">static</span> <span class="tk-kw">bool</span> <span class="tk-f">is_hooked</span>(<span class="tk-kw">void</span>* target);
+    <span class="tk-c">// Removes all hooks of this module (every mod DLL has its own list) and</span>
+    <span class="tk-c">// waits until no thread is inside a callback any more. Afterwards the</span>
+    <span class="tk-c">// DLL may be unloaded. Returns the number of removed hooks.</span>
+    <span class="tk-kw">static</span> <span class="tk-kw">std</span>::size_t <span class="tk-f">remove_all</span>(<span class="tk-kw">unsigned</span> timeout_ms = <span class="tk-n">2000</span>);
 
-    <span class="tk-kw">static</span> <span class="tk-kw">std</span>::size_t <span class="tk-f">count</span>();
+    <span class="tk-c">// true if no thread is currently inside a callback of this module.</span>
+    <span class="tk-kw">static</span> <span class="tk-kw">bool</span> <span class="tk-f">idle</span>();
+};
 
-
-    <span class="tk-kw">static</span> <span class="tk-kw">std</span>::uint64_t <span class="tk-f">arg</span>(<span class="tk-kw">unsigned</span> index);
-
-
-
-    <span class="tk-kw">static</span> <span class="tk-kw">void</span>* <span class="tk-f">arg2</span>();
-
-
-    <span class="tk-kw">static</span> <span class="tk-kw">std</span>::size_t <span class="tk-f">remove_all</span>(<span class="tk-kw">unsigned</span> timeout_ms = <span class="tk-n">2000</span>);
-
-
-
-    <span class="tk-kw">static</span> <span class="tk-kw">bool</span> <span class="tk-f">idle</span>();
-
-};
-
-
-}  <span class="tk-c">// namespace sw</span></code></pre></div><section class="related"><div class="related-head"><h2>Keep reading</h2><span>1 related page</span></div><ul><li><a href="../../reference/overview/"><span class="rel-text"><span class="rel-title">API wiki overview</span><span class="rel-desc">Every hand-written header of the public SDK, with its comments, plus the build layout and short recipes.</span></span><span class="rel-tag">API wiki</span><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h10M10 5l4 4-4 4"/></svg></a></li></ul></section></article><nav class="pager" aria-label="Previous and next page"><a class="prev" href="../../reference/h-game-state/"><span>Previous</span>sw/game_state.hpp</a><a class="next" href="../../reference/h-input/"><span>Next</span>sw/input.hpp</a></nav><p class="edit">Documentation for game build 1.15.27. Found a mistake? <a href="https://github.com/DeltaV-Modding/DeltaLoader/issues" rel="noopener">Open an issue</a>.</p></main><aside class="toc"></aside></div>
+}  <span class="tk-c">// namespace sw</span>
+</code></pre></div><section class="related"><div class="related-head"><h2>Keep reading</h2><span>1 related page</span></div><ul><li><a href="../../reference/overview/"><span class="rel-text"><span class="rel-title">API wiki overview</span><span class="rel-desc">Every hand-written header of the public SDK, with its comments, plus the build layout and short recipes.</span></span><span class="rel-tag">API wiki</span><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h10M10 5l4 4-4 4"/></svg></a></li></ul></section></article><nav class="pager" aria-label="Previous and next page"><a class="prev" href="../../reference/h-game-state/"><span>Previous</span>sw/world/game_state.hpp</a><a class="next" href="../../reference/h-input/"><span>Next</span>sw/ui/input.hpp</a></nav><p class="edit">Documentation for game build 1.15.27. Found a mistake? <a href="https://github.com/DeltaV-Modding/DeltaLoader/issues" rel="noopener">Open an issue</a>.</p></main><aside class="toc"></aside></div>
 <div class="search-modal" id="search-modal" hidden><div class="search-backdrop" data-close></div><div class="search-panel" role="dialog" aria-modal="true" aria-label="Search documentation"><div class="search-input"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.7"/><path d="M10.6 10.6 14 14"/></svg><input id="search-q" type="search" placeholder="Search the documentation" autocomplete="off" spellcheck="false" aria-controls="search-results"><kbd>Esc</kbd></div><ul id="search-results" class="search-results" role="listbox"></ul><div class="search-foot"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> navigate</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div></div>
 <script src="../../assets/docs.js" defer></script>
 </body>

@@ -1,3 +1,4 @@
+# The DeltaLoader mod SDK. Written by work/sdk_gate.js --sync of the private repo from docs/sdk_public.txt - do not edit by hand.
 cmake_minimum_required(VERSION 3.20)
 project(DeltaLoaderModSDK LANGUAGES CXX)
 
@@ -5,24 +6,35 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# The library: include/sw/<area>/*.hpp, src/<area>/*.cpp. #include "sw/api.hpp" brings in every header.
 add_library(swbridge STATIC
-    src/signature.cpp src/sha256.cpp src/pe_file.cpp src/process.cpp
-    src/runtime.cpp src/hook.cpp src/console.cpp src/instances.cpp
-    src/registry.cpp src/settings.cpp src/events.cpp src/api.cpp src/ui.cpp
-    src/game.cpp src/world.cpp src/tiles.cpp src/start_tiles.cpp
-    src/textures.cpp src/mesh.cpp src/camera.cpp src/physics.cpp
-    src/mapicons.cpp src/render.cpp src/network.cpp src/overlay.cpp src/vfs.cpp
-    src/audio.cpp src/game_state.cpp src/input.cpp src/weather.cpp
-    src/vehicle.cpp src/flags.cpp src/trees.cpp src/discord.cpp src/image_load.cpp
-    src/shader_build.cpp src/clouds.cpp src/postfx.cpp
-    src/panel.cpp src/lights.cpp src/mod_status.cpp src/services.cpp src/mod_store.cpp src/tasks.cpp src/peer.cpp
-    src/ui_kit.cpp src/diagnostics.cpp
+    # core
+    src/core/api.cpp src/core/console.cpp src/core/events.cpp src/core/game.cpp
+    src/core/hook.cpp src/core/instances.cpp src/core/pe_file.cpp src/core/process.cpp
+    src/core/registry.cpp src/core/runtime.cpp src/core/settings.cpp src/core/sha256.cpp
+    src/core/signature.cpp
+    # net
+    src/net/network.cpp src/net/peer.cpp
+    # render
+    src/render/camera.cpp src/render/flags.cpp src/render/image_load.cpp src/render/light_tiles.cpp
+    src/render/lights.cpp src/render/mapicons.cpp src/render/mesh.cpp src/render/postfx.cpp
+    src/render/render.cpp src/render/shader_build.cpp src/render/textures.cpp
+    # services
+    src/services/diagnostics.cpp src/services/discord.cpp src/services/mod_status.cpp src/services/mod_store.cpp
+    src/services/overlay.cpp src/services/services.cpp src/services/tasks.cpp src/services/vfs.cpp
+    # ui
+    src/ui/input.cpp src/ui/panel.cpp src/ui/ui.cpp src/ui/ui_kit.cpp
+    # world
+    src/world/audio.cpp src/world/clouds.cpp src/world/game_state.cpp src/world/physics.cpp
+    src/world/start_tiles.cpp src/world/tiles.cpp src/world/trees.cpp src/world/vehicle.cpp
+    src/world/weather.cpp src/world/world.cpp
 )
 target_include_directories(swbridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_definitions(swbridge PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(swbridge PUBLIC ole32 windowscodecs)
 
-add_library(swmodkit STATIC src/mod.cpp)
+# The skeleton of a mod (SW_MOD, sw_mod_start / sw_mod_stop, log, sleep, rt()).
+add_library(swmodkit STATIC src/core/mod.cpp)
 target_link_libraries(swmodkit PUBLIC swbridge)
 
 function(sw_add_mod name)
@@ -42,11 +54,12 @@ if(MSVC)
     endforeach()
 endif()
 
-# Add each mod as: sw_add_mod(my_mod path/to/mod.cpp [more_sources.cpp ...])
-sw_add_mod(delta_example src/example_mod.cpp)
-# Ready-made mods with an ini file of their own (see the head of each file)
-sw_add_mod(shader_config src/shader_config_mod.cpp)   # your own #define macros, GLSL 460, shaders rebuilt while the game runs, post-processing effects
-sw_add_mod(cloud_control src/cloud_control_mod.cpp)   # where the clouds appear
+# Your mod: sw_add_mod(my_mod path/to/mod.cpp [more_sources.cpp ...])
+# The examples (each in examples/<name>/):
+sw_add_mod(delta_example examples/example_mod/mod.cpp)        # the smallest mod
+sw_add_mod(shader_config examples/shader_config/mod.cpp)      # #define macros, GLSL 460, shaders rebuilt while the game runs, post-processing (presets.hpp)
+sw_add_mod(cloud_control examples/cloud_control/mod.cpp)      # where the clouds appear
+
 # No-game tests of the SDK services (status, settings, tasks, services, peer messages, UI toolkit, diagnostics).
 enable_testing()
 add_library(sdk_testmod SHARED tests/sdk_testmod.cpp)

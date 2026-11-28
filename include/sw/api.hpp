@@ -40,35 +40,35 @@
 //     A field is only named if the mapping proves the name.
 #pragma once
 
-#include "sw/events.hpp"
-#include "sw/game.hpp"
-#include "sw/flags.hpp"
-#include "sw/start_tiles.hpp"
-#include "sw/camera.hpp"
-#include "sw/physics.hpp"
-#include "sw/mapicons.hpp"
-#include "sw/render.hpp"
-#include "sw/shader.hpp"
-#include "sw/shader_build.hpp"
-#include "sw/network.hpp"
-#include "sw/audio.hpp"
-#include "sw/game_state.hpp"
-#include "sw/input.hpp"
-#include "sw/vehicle.hpp"
-#include "sw/weather.hpp"
-#include "sw/clouds.hpp"
+#include "sw/core/events.hpp"
+#include "sw/core/game.hpp"
+#include "sw/render/flags.hpp"
+#include "sw/world/start_tiles.hpp"
+#include "sw/render/camera.hpp"
+#include "sw/world/physics.hpp"
+#include "sw/render/mapicons.hpp"
+#include "sw/render/render.hpp"
+#include "sw/render/shader.hpp"
+#include "sw/render/shader_build.hpp"
+#include "sw/net/network.hpp"
+#include "sw/world/audio.hpp"
+#include "sw/world/game_state.hpp"
+#include "sw/ui/input.hpp"
+#include "sw/world/vehicle.hpp"
+#include "sw/world/weather.hpp"
+#include "sw/world/clouds.hpp"
 #if __has_include("sw/lift_thrust.hpp")   // private until it is public (docs/sdk_boundary.md)
 #include "sw/lift_thrust.hpp"
 #endif
-#include "sw/mesh.hpp"
-#include "sw/textures.hpp"
-#include "sw/discord.hpp"
-#include "sw/tiles.hpp"
-#include "sw/trees.hpp"
-#include "sw/views.hpp"
-#include "sw/world.hpp"
-#include "sw/hook.hpp"
-#include "sw/obj.hpp"
+#include "sw/render/mesh.hpp"
+#include "sw/render/textures.hpp"
+#include "sw/services/discord.hpp"
+#include "sw/world/tiles.hpp"
+#include "sw/world/trees.hpp"
+#include "sw/ui/views.hpp"
+#include "sw/world/world.hpp"
+#include "sw/core/hook.hpp"
+#include "sw/core/obj.hpp"
 #if __has_include("sw/hud.hpp")   // private until it is public (docs/sdk_boundary.md)
 #include "sw/hud.hpp"
 #endif
@@ -87,7 +87,7 @@
 #if __has_include("sw/shadows.hpp")   // private until it is public (docs/sdk_boundary.md)
 #include "sw/shadows.hpp"
 #endif
-#include "sw/postfx.hpp"
+#include "sw/render/postfx.hpp"
 
 #include <cstdint>
 #include <string>

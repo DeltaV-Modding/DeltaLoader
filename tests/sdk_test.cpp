@@ -2,14 +2,14 @@
 // (D2), task queues (D3), dependencies and services across DLLs (D4), peer messages on a fake ring (D5), the UI toolkit (D6),
 // diagnostics (D7). Argument 1: the path of sdk_testmod.dll; argument 2 (optional): a folder for the PNG of the UI test.
 
-#include "sw/diagnostics.hpp"
-#include "sw/mod_status.hpp"
-#include "sw/mod_store.hpp"
-#include "sw/net_blocks.hpp"
-#include "sw/peer.hpp"
-#include "sw/services.hpp"
-#include "sw/tasks.hpp"
-#include "sw/ui_kit.hpp"
+#include "sw/services/diagnostics.hpp"
+#include "sw/services/mod_status.hpp"
+#include "sw/services/mod_store.hpp"
+#include "sw/net/net_blocks.hpp"
+#include "sw/net/peer.hpp"
+#include "sw/services/services.hpp"
+#include "sw/services/tasks.hpp"
+#include "sw/ui/ui_kit.hpp"
 
 #include <windows.h>
 #include <objidl.h>
